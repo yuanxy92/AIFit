@@ -13,6 +13,14 @@
 - 先给一张可改的草稿，确认后才写进数据
 - 自动算出当天容量、周训练次数、动作 e1RM 趋势、配速心率、个人最好成绩
 
+## 截图
+
+| 记录：选图自动识别，确认后保存 | 统计：容量、趋势、配速、心率 |
+| --- | --- |
+| ![记录](docs/screenshots/01-record.png) | ![统计](docs/screenshots/02-stats.png) |
+| 建议：本地体检 + AI 教练 | 设置：模型与 GitHub 同步 |
+| ![建议](docs/screenshots/03-advice.png) | ![设置](docs/screenshots/04-settings.png) |
+
 ## 功能
 
 | 模块 | 做什么 |
@@ -27,6 +35,20 @@
 
 - **Mac / 桌面**：浏览器打开 `app/index.html`（或 `python3 app/serve.py` 起本地服务，带 AI/GitHub 转发代理）
 - **Android**：`android/` 是一个最小 WebView 壳，构建出的 APK 直接加载内置前端，AI 与 GitHub 均直连
+
+## 多端使用
+
+一套前端，三种用法：
+
+- **Android**：用 `android/` 构建出的 APK 直接安装（debug 签名，可侧载），截图选择、本地存储、AI/GitHub 直连都可用。
+- **网页（Mac / Windows / Linux）**：`python3 app/serve.py` 起本地服务，浏览器打开即可；也可以部署到任意静态托管。
+- **Mac / Windows 桌面应用形态**：不用额外打包，直接把网页“安装”成 PWA，得到独立窗口、Dock/开始菜单图标和离线外壳：
+  - macOS Safari：文件 → 添加到程序坞；Chrome/Edge：地址栏右侧“安装”图标。
+  - Windows Edge/Chrome：设置 → 应用 → 将此站点安装为应用。
+
+PWA 的数据仍在各自浏览器的本地存储里；换浏览器或重装前用“导出配置”备份 Key 与 Token。
+
+> 如果你需要真正的 `.app` / `.exe` 安装包（而不是 PWA），可以再套一层 Tauri（WebView2/WKWebView）或 Electron；Android 已经是原生 WebView 壳。Windows 安装包需要在 Windows 或 CI 上构建。
 
 ## 快速开始
 
