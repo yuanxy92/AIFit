@@ -42,6 +42,7 @@
         <label class="shoot-btn">📷 上传截图
           <input type="file" id="fileInput" accept="image/*" multiple hidden />
         </label>
+        <button type="button" class="btn ghost" id="btnAIParse">AI 解析文字和截图</button>
         <span class="status" id="aiParseStatus"></span>
       </div>
       <div id="shotStrip" class="shot-strip"></div>
@@ -54,7 +55,7 @@
         <button class="btn primary wide" id="btnSave">保存记录</button>
         <button class="btn ghost" id="btnClear">清空</button>
       </div>
-      <p class="tip">选好截图就自动识别，识别期间可以继续写；点“保存记录”才落库。</p>
+      <p class="tip">可以先写文字、选截图，再点“AI 解析文字和截图”；核对结果后点“保存记录”。只保存原图和备注也可以。</p>
     </div>
 
     <div class="card">
@@ -158,7 +159,7 @@
 
     <div class="card">
       <div class="card-head"><h2>GitHub 同步</h2><span class="badge" id="syncBadge">未配置</span></div>
-      <p class="tip">训练数据按天写成 <code>YYYY/MM/YYYY-MM-DD.json</code> 提交进仓库，和 <code>scripts/summarize_days.py</code>、报告脚本读的是同一套文件；每次保存自动 commit，仓库历史就是你的训练版本库。截图仍只存本机。</p>
+      <p class="tip">训练数据按天写成 <code>YYYY/MM/YYYY-MM-DD.json</code>，截图传到 <code>images/YYYY/MM/</code>，和 <code>scripts/summarize_days.py</code>、报告脚本读的是同一套文件；每次保存自动 commit。建议使用私有仓库，截图和训练记录不会公开。</p>
       <div class="form-grid">
         <label>仓库 owner<input id="syncOwner" placeholder="yuanxy" autocomplete="off" /></label>
         <label>仓库名<input id="syncRepo" placeholder="CrossFit" autocomplete="off" /></label>
@@ -207,12 +208,28 @@
     <div class="card">
       <h2>关于</h2>
       <p class="tip">AIFit 把数据存在本机，配置 GitHub 同步后每次保存自动提交；识别截图、整理文字、给建议全部走你选的 API，不内置本地模型。统计只算写下来的数字，缺的项不推算。</p>
-      <p class="tip">iPhone / Android 可“添加到主屏幕”，Mac 上可在 Chrome / Edge 地址栏右侧点“安装”。</p>
+      <p class="tip">Android 可直接安装 APK；Mac / Windows 可使用 Tauri 桌面版；网页版也可添加到手机主屏幕。</p>
     </div>
   </section>
 </main>
 
 <datalist id="exList"></datalist>
+
+<div id="confirmMask" class="modal-mask" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <h3 id="confirmTitle">确认操作</h3>
+    <p id="confirmMessage" class="tip"></p>
+    <div class="btn-row end">
+      <button type="button" class="btn ghost" id="confirmCancel">取消</button>
+      <button type="button" class="btn danger" id="confirmOk">确认删除</button>
+    </div>
+  </div>
+</div>
+
+<div id="lightbox" class="lightbox" hidden>
+  <img id="lightboxImg" alt="训练截图大图" />
+  <span class="lightbox-hint">点击任意位置关闭</span>
+</div>
 <div id="toast"></div>
 
 <script src="./js/core.js"></script>

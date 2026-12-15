@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "AIFit 默认权限：仅核心窗口能力，不开放额外原生插件。",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

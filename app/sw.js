@@ -1,5 +1,5 @@
 /* 离线缓存：网络优先，失败回退缓存，保证更新能及时生效 */
-const CACHE = 'crossfit-app-v13';
+const CACHE = 'crossfit-app-v19';
 const ASSETS = ['./', './index.html', './styles.css', './js/core.js', './js/charts.js', './js/ai.js', './js/sync.js', './js/app.js', './seed.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

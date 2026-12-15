@@ -23,6 +23,22 @@
     return new TextDecoder().decode(bytes);
   }
 
+  function bytesToBase64(bytes) {
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  function base64ToBytes(b64) {
+    const bin = atob(String(b64 || '').replace(/\s/g, ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
   function cfgOf(c) {
     return {
       owner: String((c && c.owner) || '').trim(),
@@ -228,25 +244,34 @@
     return `/repos/${k.owner}/${k.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(k.branch)}`;
   }
 
-  /* 一次拿到仓库里所有按天文件的 sha，避免逐文件探测 */
-  Sync.dayList = async function (cfg) {
+  /* 一次拿到整棵 Git tree，按天文件和索引文件共用，避免重复请求 */
+  Sync.tree = async function (cfg) {
     const k = cfgOf(cfg);
-    const base = Sync.dayBase(cfg);
-    let data;
     try {
-      ({ data } = await call(cfg, 'GET', `/repos/${k.owner}/${k.repo}/git/trees/${encodeURIComponent(k.branch)}?recursive=1`));
+      const { data } = await call(cfg, 'GET', `/repos/${k.owner}/${k.repo}/git/trees/${encodeURIComponent(k.branch)}?recursive=1`);
+      return data.tree || [];
     } catch (e) {
-      if (e.status === 404 || e.status === 409) return {};
+      if (e.status === 404 || e.status === 409) return [];
       throw e;
     }
+  };
+
+  Sync.dayMap = function (tree, base) {
+    const root = Sync.dayBase({ path: base });
     const out = {};
-    (data.tree || []).forEach((n) => {
+    (tree || []).forEach((n) => {
       if (n.type !== 'blob') return;
-      if (!n.path.startsWith(`${base}/`)) return;
+      if (!n.path.startsWith(`${root}/`)) return;
       if (!/\/(\d{4})\/(\d{2})\/\d{4}-\d{2}-\d{2}\.json$/.test(n.path)) return;
       out[n.path] = n.sha;
     });
     return out;
+  };
+
+  /* 一次拿到仓库里所有按天文件的 sha，避免逐文件探测 */
+  Sync.dayList = async function (cfg) {
+    const base = Sync.dayBase(cfg);
+    return Sync.dayMap(await Sync.tree(cfg), base);
   };
 
   Sync.dayGet = async function (cfg, path) {
@@ -282,6 +307,43 @@
     return Sync.dayPut(cfg, path, text, cur && cur.sha, message);
   };
 
+  /* ---------- 截图二进制 ---------- */
+  Sync.imagePath = function (base, date, fileKey, ext) {
+    const ym = String(date || '').match(/^(\d{4})-(\d{2})/);
+    const y = ym ? ym[1] : 'unknown';
+    const m = ym ? ym[2] : 'unknown';
+    const safeKey = String(fileKey || `img-${Date.now()}`).replace(/[^a-zA-Z0-9_.-]/g, '_');
+    let safeExt = String(ext || 'jpg').replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'jpg';
+    if (safeExt === 'jpeg') safeExt = 'jpg';
+    return `${Sync.dayBase({ path: base })}/images/${y}/${m}/${safeKey}.${safeExt}`;
+  };
+
+  Sync.imageGet = async function (cfg, path) {
+    const k = cfgOf(cfg);
+    const apiPath = `/repos/${k.owner}/${k.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(k.branch)}`;
+    const { data } = await call(cfg, 'GET', apiPath);
+    if (!data.content) throw new Error('截图内容为空');
+    const bytes = base64ToBytes(data.content);
+    return {
+      blob: new Blob([bytes], { type: data.content_type || 'image/jpeg' }),
+      sha: data.sha || null,
+      size: data.size || bytes.length,
+    };
+  };
+
+  Sync.imagePut = async function (cfg, path, contentBase64, sha, message) {
+    const k = cfgOf(cfg);
+    const body = {
+      message: message || `同步截图 ${path}`,
+      content: contentBase64,
+      branch: k.branch,
+    };
+    if (sha) body.sha = sha;
+    const { data } = await call(cfg, 'PUT', `/repos/${k.owner}/${k.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`, body);
+    return { sha: (data.content && data.content.sha) || null, commit: (data.commit && data.commit.sha) || null };
+  };
+
+  Sync.bytesToBase64 = bytesToBase64;
   Sync.b64 = { encode: b64encode, decode: b64decode };
   global.CFSync = Sync;
 })(typeof window !== 'undefined' ? window : globalThis);

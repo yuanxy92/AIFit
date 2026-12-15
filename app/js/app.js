@@ -36,11 +36,13 @@
     editingId: null,
     aiBusy: false,
     tombs: {},
+    appliedFixes: [],
     daySha: {},
     dayHash: {},
     idxHash: {},
     entryHash: {},
     idxCanon: {},
+    idxSha: {},
     syncBusy: false,
   };
 
@@ -79,16 +81,21 @@
         state.idxHash = data.idxHash || {};
         state.entryHash = data.entryHash || {};
         state.idxCanon = data.idxCanon || {};
+        state.idxSha = data.idxSha || {};
+        state.appliedFixes = Array.isArray(data.appliedFixes) ? data.appliedFixes : [];
         // 旧版本存的是 app-sync.json 单文件路径，切到按天目录
         if (/\.json$/i.test(state.settings.sync.path || '')) {
           state.settings.sync.path = String(state.settings.sync.path).replace(/\/?[^/]+\.json$/i, '') || 'data/workouts';
         }
+        if (applyDataFixes()) save();
         return;
       } catch (e) { console.warn('本地数据损坏，尝试重新载入种子数据', e); }
     }
     const seed = window.__SEED__;
     if (seed && seed.entries) {
       state.entries = seed.entries.map(normalizeEntry);
+      state.appliedFixes = [];
+      applyDataFixes();
       save();
       toast(`已导入历史记录 ${state.entries.length} 天`);
     }
@@ -101,11 +108,13 @@
         settings: state.settings,
         entries: state.entries,
         tombstones: state.tombs,
+        appliedFixes: state.appliedFixes,
         daySha: state.daySha,
         dayHash: state.dayHash,
         idxHash: state.idxHash,
         entryHash: state.entryHash,
         idxCanon: state.idxCanon,
+        idxSha: state.idxSha,
       }));
     } catch (e) {
       toast('保存失败：浏览器存储空间可能不足');
@@ -121,7 +130,12 @@
         exercise: s.exercise,
         group: s.group || (CF.detectExercise(s.exercise) || {}).g || '其他',
         perSide: !!s.perSide,
-        items: (s.items || []).map((i) => ({ weight: Number(i.weight) || 0, reps: Number(i.reps) || 0, sets: Number(i.sets) || 0 })),
+        items: (s.items || []).map((i) => ({
+          weight: Number(i.weight) || 0,
+          reps: Number(i.reps) || 0,
+          sets: Number(i.sets) || 0,
+          note: i.note || '',
+        })),
         note: s.note || '',
       })),
       cardio: (e.cardio || []).map((c) => ({
@@ -136,12 +150,39 @@
       })),
       body: Object.assign({}, e.body || {}),
       notes: Array.isArray(e.notes) ? e.notes.slice(0, 12) : [],
-      images: e.images || [],
+      images: (Array.isArray(e.images) ? e.images : []).map((x) => (
+        typeof x === 'string' ? { path: x, name: x.split('/').pop() || x } : x
+      )),
       source: e.source || '',
       editedAt: e.editedAt || '',
     };
     if (e._doc) out._doc = e._doc;
     return out;
+  }
+
+  // 已确认的历史数据修正：只在本机执行一次，并随保存后的推送同步到 GitHub。
+  function applyDataFixes() {
+    let changed = false;
+    const fixId = '2026-12-14-drop-duplicate-outdoor-run';
+    if (state.appliedFixes.includes(fixId)) return false;
+
+    for (const entry of state.entries) {
+      if (entry.date !== '2026-12-14' || !Array.isArray(entry.cardio)) continue;
+      const before = entry.cardio.length;
+      entry.cardio = entry.cardio.filter((c) => {
+        const duplicateOutdoorRun = String(c.kind || '').includes('户外跑')
+          && Number(c.distanceKm) === 5
+          && Number(c.paceSec) === 480;
+        return !duplicateOutdoorRun;
+      });
+      if (entry.cardio.length !== before) {
+        entry.editedAt = new Date().toISOString();
+        changed = true;
+      }
+    }
+
+    state.appliedFixes.push(fixId);
+    return true;
   }
 
   // ---------- 图片存储（IndexedDB） ----------
@@ -195,6 +236,40 @@
     toastTimer = setTimeout(() => box.classList.remove('show'), 2600);
   }
 
+  let confirmResolver = null;
+  function onConfirmKey(ev) {
+    if (ev.key === 'Escape') closeConfirm(false);
+    if (ev.key === 'Enter') closeConfirm(true);
+  }
+  function closeConfirm(result) {
+    const mask = $('#confirmMask');
+    if (!mask || mask.hidden) return;
+    mask.hidden = true;
+    document.removeEventListener('keydown', onConfirmKey);
+    const resolver = confirmResolver;
+    confirmResolver = null;
+    if (resolver) resolver(result);
+  }
+  function askConfirm({ title = '确认操作', message = '', okText = '确认', danger = true } = {}) {
+    return new Promise((resolve) => {
+      if (confirmResolver) closeConfirm(false);
+      confirmResolver = resolve;
+      $('#confirmTitle').textContent = title;
+      $('#confirmMessage').textContent = message;
+      const ok = $('#confirmOk');
+      ok.textContent = okText;
+      ok.className = danger ? 'btn danger' : 'btn primary';
+      $('#confirmMask').hidden = false;
+      document.addEventListener('keydown', onConfirmKey);
+      setTimeout(() => ok.focus(), 0);
+    });
+  }
+  $('#confirmCancel').onclick = () => closeConfirm(false);
+  $('#confirmOk').onclick = () => closeConfirm(true);
+  $('#confirmMask').addEventListener('click', (ev) => {
+    if (ev.target === $('#confirmMask')) closeConfirm(false);
+  });
+
   const mmss = (sec) => {
     if (sec == null || sec === '') return '';
     const s = Math.round(Number(sec));
@@ -220,11 +295,15 @@
     if (!box) return;
     box.innerHTML = state.draftImages.map((img) => `
       <div class="shot" data-id="${img.id}">
-        <img src="${img.dataUrl}" alt="" />
-        <button class="shot-x" data-id="${img.id}" title="移除">×</button>
+        <img src="${img.dataUrl}" alt="${esc(img.name || '训练截图')}" title="点击放大" />
+        <button type="button" class="shot-x" data-id="${img.id}" title="移除">×</button>
       </div>`).join('');
+    box.querySelectorAll('.shot img').forEach((el) => {
+      el.onclick = () => openLightbox(el.src);
+    });
     box.querySelectorAll('.shot-x').forEach((b) => {
-      b.onclick = () => {
+      b.onclick = (ev) => {
+        ev.stopPropagation();
         const id = b.dataset.id;
         state.draftImages = state.draftImages.filter((i) => i.id !== id);
         imgDB.del(id).catch(() => {});
@@ -240,7 +319,7 @@
     renderShotStrip();
     const hasAny = d.strength.length || d.cardio.length || Object.keys(d.body).length;
     if (!hasAny && !state.draftImages.length) {
-      box.innerHTML = '<div class="hint">选好截图就开始识别，结果在这里逐项核对。</div>';
+      box.innerHTML = '<div class="hint">写一段训练描述或选择截图，再点“AI 解析文字和截图”；结果会在这里逐项核对。</div>';
       return;
     }
     let html = '<div class="draft">';
@@ -284,13 +363,8 @@
         <label>腰围 <input type="number" step="0.1" data-f="waist" data-b="1" value="${d.body.waist || ''}" /></label>
       </div></div>`;
     }
-    if (state.draftImages.length) {
-      html += `<div class="draft-sec"><div class="draft-title">截图 ${state.draftImages.length} 张</div><div class="thumbs">${state.draftImages
-        .map((img, i) => `<div class="thumb"><img src="${img.dataUrl}" alt="" /><button class="icon-btn" data-act="del-image" data-i="${i}">✕</button></div>`)
-        .join('')}</div></div>`;
-    }
     const clean = d.strength.length || d.cardio.length || Object.keys(d.body).length;
-    if (!clean) html += '<div class="hint">截图会随记录一起保存；若需要结构化数据，请配置视觉模型后点“AI 解析”，或手动填写。</div>';
+    if (!clean) html += '<div class="hint">点上方“AI 解析文字和截图”生成结构化记录；也可以直接保存截图和备注，或手动填写。</div>';
     html += '</div>';
     box.innerHTML = html;
   }
@@ -383,23 +457,89 @@
     return html;
   }
 
+  const imageUrlCache = new Map();
+  const imageInflight = new Map();
+  let lastAIInputText = null;
+
+  function imageCacheKey(img) {
+    return img.id || img.path || img.name || '';
+  }
+
+  async function resolveImageUrl(img) {
+    const key = imageCacheKey(img);
+    if (!key) return null;
+    if (imageUrlCache.has(key)) return imageUrlCache.get(key);
+
+    let blob = null;
+    if (img.id) {
+      const rec = await imgDB.get(img.id);
+      blob = rec && rec.blob;
+    }
+
+    if (!blob && img.path && syncReadable()) {
+      let job = imageInflight.get(img.path);
+      if (!job) {
+        job = CFSync.imageGet(syncCfg(), img.path)
+          .then(async (got) => {
+            const cacheId = img.id || `remote:${img.path}`;
+            try { await imgDB.put(cacheId, got.blob, img.name || img.path.split('/').pop()); } catch (_) {}
+            return got.blob;
+          })
+          .finally(() => imageInflight.delete(img.path));
+        imageInflight.set(img.path, job);
+      }
+      try { blob = await job; } catch (_) { blob = null; }
+    }
+
+    if (!blob) return null;
+    const url = URL.createObjectURL(blob);
+    imageUrlCache.set(key, url);
+    return url;
+  }
+
   async function hydrateImages(root) {
     const boxes = $$('[data-images]', root);
     for (const box of boxes) {
+      if (box.dataset.hydrated === '1') continue;
       const entry = state.entries.find((e) => e.id === box.dataset.images);
       if (!entry || !entry.images.length) continue;
+      box.dataset.hydrated = '1';
       for (const img of entry.images) {
+        const div = document.createElement('div');
+        div.className = 'thumb';
+        const label = img.name || (img.path || '截图');
+        div.innerHTML = `<img alt="${esc(label)}" title="点击放大" />`;
+        box.appendChild(div);
         try {
-          const rec = await imgDB.get(img.id);
-          if (!rec) continue;
-          const url = URL.createObjectURL(rec.blob);
-          const div = document.createElement('div');
-          div.className = 'thumb';
-          div.innerHTML = `<img src="${url}" alt="${esc(img.name || '')}" />`;
-          box.appendChild(div);
-        } catch (e) {}
+          const url = await resolveImageUrl(img);
+          const el = div.querySelector('img');
+          if (url && el) {
+            el.src = url;
+            el.onclick = (ev) => { ev.stopPropagation(); openLightbox(url); };
+          } else {
+            div.classList.add('missing');
+          }
+        } catch (_) {
+          div.classList.add('missing');
+        }
       }
     }
+  }
+
+  function openLightbox(src) {
+    const mask = $('#lightbox');
+    const img = $('#lightboxImg');
+    if (!mask || !img || !src) return;
+    img.src = src;
+    mask.hidden = false;
+  }
+
+  function closeLightbox() {
+    const mask = $('#lightbox');
+    const img = $('#lightboxImg');
+    if (!mask) return;
+    mask.hidden = true;
+    if (img) img.src = '';
   }
 
   // ---------- 统计 ----------
@@ -675,50 +815,36 @@
 
     $('#fileInput').onchange = async (ev) => {
       const files = Array.from(ev.target.files || []);
+      let added = 0;
       for (const f of files) {
         if (!f.type.startsWith('image/')) continue;
+        const duplicate = state.draftImages.some((img) => img.name === f.name && img.size === f.size && img.lastModified === f.lastModified);
+        if (duplicate) continue;
         const dataUrl = await downscaleImage(f);
         const id = `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         await imgDB.put(id, dataUrl.blob, f.name);
-        state.draftImages.push({ id, name: f.name, dataUrl: dataUrl.url });
+        state.draftImages.push({ id, name: f.name, size: f.size, lastModified: f.lastModified, dataUrl: dataUrl.url });
+        added += 1;
       }
       state.draft = state.draft || emptyDraft($('#entryDate').value);
       renderDraft();
       ev.target.value = '';
-      toast(`已加入 ${files.length} 张截图`);
-      await recognize($('#entryText').value.trim());
+      if (added) {
+        $('#aiParseStatus').textContent = `已加入 ${added} 张截图，补充文字后点 AI 解析`;
+        toast(`已加入 ${added} 张截图`);
+      }
     };
 
-    async function recognize(extraText) {
-      if (state.aiBusy) return;
-      if (!state.draftImages.length) return;
-      const cfg = aiCfg();
-      const ready = !!cfg.model && (!!cfg.apiKey || /localhost|127\.0\.0\.1/.test(cfg.base || ''));
-      if (!ready) { toast('先到设置里配好模型和 Key'); return; }
-      if (!cfg.canVision) { toast('当前模型不能读图，换一个多模态模型'); switchTab('settings'); return; }
-      state.aiBusy = true;
-      $('#aiParseStatus').textContent = '识别中…';
-      try {
-        const json = await AI.extractFromShot(cfg, state.draftImages.map((i) => i.dataUrl), extraText || '');
-        if (json.empty) throw new Error('截图里没读到训练数据');
-        state.draft = mergeDraft(state.draft || emptyDraft($('#entryDate').value), draftFromAI(json));
-        renderDraft();
-        $('#aiParseStatus').textContent = '';
-        toast('识别完成，核对数字后保存');
-      } catch (e) {
-        $('#aiParseStatus').textContent = '';
-        toast(`识别失败：${e.message}`);
-      } finally {
-        state.aiBusy = false;
-      }
-    }
+    $('#btnAIParse').onclick = runAIParse;
 
     $('#btnSave').onclick = saveEntry;
     $('#btnClear').onclick = () => {
       state.draft = emptyDraft($('#entryDate').value);
       state.draftImages = [];
       state.editingId = null;
+      lastAIInputText = null;
       $('#entryText').value = '';
+      $('#aiParseStatus').textContent = '';
       renderDraft();
     };
 
@@ -777,9 +903,37 @@
       const entry = state.entries.find((e) => e.id === id);
       if (!entry) return;
       if (b.dataset.act === 'del-entry') {
-        if (!confirm(`删除 ${entry.date} 的记录？`)) return;
+        const parts = [];
+        if ((entry.strength || []).length) parts.push(`${entry.strength.length} 个力量动作`);
+        if ((entry.cardio || []).length) parts.push(`${entry.cardio.length} 项有氧`);
+        if ((entry.notes || []).length) parts.push(`${entry.notes.length} 条备注`);
+        if ((entry.images || []).length) parts.push(`${entry.images.length} 张截图`);
+        const detail = parts.length ? `包含${parts.join('、')}。` : '';
+        const ok = await askConfirm({
+          title: `删除 ${entry.date} 的记录？`,
+          message: `${detail}删除后不能在本机恢复；若已开启 GitHub 同步，下次提交会同步删除对应日期文件。`,
+          okText: '确认删除',
+        });
+        if (!ok) return;
+
+        for (const img of entry.images || []) {
+          const key = imageCacheKey(img);
+          const cachedUrl = key && imageUrlCache.get(key);
+          if (cachedUrl) {
+            URL.revokeObjectURL(cachedUrl);
+            imageUrlCache.delete(key);
+          }
+          try { await imgDB.del(img.id || `remote:${img.path}`); } catch (_) { /* 缓存清理失败不阻塞删除 */ }
+        }
         state.entries = state.entries.filter((e) => e.id !== id);
         state.tombs[entry.date] = new Date().toISOString();
+        if (state.editingId === id) {
+          state.editingId = null;
+          state.draft = emptyDraft($('#entryDate').value);
+          state.draftImages = [];
+          $('#entryText').value = '';
+          renderDraft();
+        }
         save();
         schedulePush();
         renderEntryList();
@@ -790,8 +944,10 @@
         state.draft = JSON.parse(JSON.stringify(entry));
         state.editingId = id;
         state.draftImages = [];
+        lastAIInputText = null;
         $('#entryDate').value = entry.date;
         $('#entryText').value = (entry.notes || []).join('\n');
+        $('#aiParseStatus').textContent = '';
         renderDraft();
         window.scrollTo({ top: 0, behavior: 'smooth' });
         toast('已载入到上方编辑区');
@@ -808,6 +964,7 @@
 
     // 建议
     $('#btnAI').onclick = runAI;
+    $('#lightbox').onclick = closeLightbox;
 
     // 设置
     $('#aiPreset').onchange = () => {
@@ -893,7 +1050,12 @@
         const text = await f.text();
         const data = JSON.parse(text);
         if (!Array.isArray(data.entries)) throw new Error('文件里没有 entries');
-        if (!confirm(`导入 ${data.entries.length} 天记录？会覆盖当前数据。`)) return;
+        const ok = await askConfirm({
+          title: '导入备份并覆盖当前数据？',
+          message: `文件中包含 ${data.entries.length} 天记录，当前本机记录会被替换。建议先导出一份当前备份。`,
+          okText: '覆盖导入',
+        });
+        if (!ok) return;
         state.entries = data.entries.map(normalizeEntry);
         if (data.settings) state.settings = Object.assign(state.settings, data.settings);
         save();
@@ -902,16 +1064,26 @@
       } catch (e) { toast(`导入失败：${e.message}`); }
       ev.target.value = '';
     };
-    $('#btnReset').onclick = () => {
-      if (!confirm('清空本地全部记录？（先导出备份更稳）')) return;
+    $('#btnReset').onclick = async () => {
+      const ok = await askConfirm({
+        title: '清空全部本地记录？',
+        message: '会删除本机所有训练日记录；如已配置 GitHub 同步，远端文件不会立即被批量删除。建议先导出 JSON 备份。',
+        okText: '全部清空',
+      });
+      if (!ok) return;
       state.entries = [];
       save();
       renderHero(); renderEntryList(); renderSettings();
       toast('已清空');
     };
-    $('#btnReseed').onclick = () => {
+    $('#btnReseed').onclick = async () => {
       if (!window.__SEED__) { toast('没有内置种子数据'); return; }
-      if (!confirm('用 TRAINING_LOG.md 的解析结果覆盖当前数据？')) return;
+      const ok = await askConfirm({
+        title: '重新导入内置历史记录？',
+        message: '会用 TRAINING_LOG.md 的解析结果覆盖当前本机数据，建议先导出 JSON 备份。',
+        okText: '覆盖导入',
+      });
+      if (!ok) return;
       state.entries = window.__SEED__.entries.map(normalizeEntry);
       save();
       renderHero(); renderEntryList(); renderSettings();
@@ -919,16 +1091,96 @@
     };
   }
 
-  function draftFromAI(json) {
-    const parsed = emptyDraft($('#entryDate').value);
+  async function runAIParse() {
+    if (state.aiBusy) return;
+    const text = ($('#entryText').value || '').trim();
+    if (!state.draftImages.length && !text) {
+      toast('先写一段训练描述，或选择截图');
+      return;
+    }
+
+    const cfg = aiCfg();
+    const ready = !!cfg.model && (!!cfg.apiKey || /localhost|127\.0\.0\.1/.test(cfg.base || ''));
+    if (!ready) {
+      toast('先到设置里配好模型和 Key');
+      switchTab('settings');
+      return;
+    }
+    if (state.draftImages.length && cfg.canVision === false) {
+      toast('当前模型不支持图片，请换成多模态模型');
+      switchTab('settings');
+      return;
+    }
+
+    const hasStructured = state.draft && (
+      state.draft.strength.length || state.draft.cardio.length || Object.keys(state.draft.body || {}).length
+    );
+    if (hasStructured) {
+      const ok = await askConfirm({
+        title: '重新解析并替换草稿？',
+        message: '当前草稿里已有解析结果，继续会替换力量、有氧和身体数据；已选截图不会删除。',
+        okText: '重新解析',
+      });
+      if (!ok) return;
+    }
+
+    const btn = $('#btnAIParse');
+    const oldText = btn ? btn.textContent : '';
+    state.aiBusy = true;
+    if (btn) { btn.disabled = true; btn.textContent = 'AI 解析中…'; }
+    $('#aiParseStatus').className = 'status';
+    $('#aiParseStatus').textContent = state.draftImages.length
+      ? '正在结合文字和截图解析，推理模型可能需要几十秒…'
+      : '正在整理文字记录…';
+
+    try {
+      const json = await AI.extractTraining(cfg, {
+        text,
+        images: state.draftImages.map((i) => i.dataUrl),
+      });
+      if (json.empty) throw new Error('没有识别到训练数据，请补充距离、组次或截图');
+      const parsed = draftFromAI(json, $('#entryDate').value);
+      state.draft = parsed;
+      $('#entryDate').value = parsed.date;
+      lastAIInputText = text;
+      renderDraft();
+      $('#aiParseStatus').className = 'status good';
+      $('#aiParseStatus').textContent = '解析完成，请核对数字后保存';
+      toast('AI 解析完成');
+    } catch (e) {
+      $('#aiParseStatus').className = 'status bad';
+      $('#aiParseStatus').textContent = `解析失败：${e.message}`;
+      toast(`解析失败：${e.message}`);
+    } finally {
+      state.aiBusy = false;
+      if (btn) { btn.disabled = false; btn.textContent = oldText; }
+    }
+  }
+
+  function draftFromAI(json, fallbackDate) {
+    const parsed = emptyDraft(fallbackDate || $('#entryDate').value);
     if (json.date && /^\d{4}-\d{2}-\d{2}$/.test(json.date)) parsed.date = json.date;
     (json.strength || []).forEach((s) => {
       const ex = CF.detectExercise(s.exercise) || { n: s.exercise, g: '其他' };
       const items = (s.sets || [])
-        .map((i) => ({ weight: Number(i.weight) || 0, reps: Number(i.reps) || 0, sets: Number(i.sets) || 0 }))
+        .map((i) => ({
+          weight: Number(i.weight) || 0,
+          reps: Number(i.reps) || 0,
+          sets: Number(i.sets) || 0,
+          note: i.note || '',
+        }))
         .filter((i) => i.reps > 0 && i.sets > 0);
-      if (items.length) parsed.strength.push({ exercise: ex.n, group: ex.g, items, note: '' });
-      else if (s.exercise) parsed.notes.push(`${s.exercise}：${s.note || '截图中未给重量/次数'}`);
+      if (items.length) {
+        parsed.strength.push({
+          exercise: ex.n,
+          group: ex.g,
+          perSide: !!s.perSide,
+          items,
+          note: s.note || '',
+        });
+      } else if (s.exercise) {
+        parsed.notes.push(`${s.exercise}：${s.note || '截图中未给重量/次数'}`);
+      }
     });
     (json.cardio || []).forEach((c) => {
       if (!c.distanceKm && !c.sec && !c.hrAvg) return;
@@ -940,12 +1192,19 @@
         hrAvg: c.hrAvg != null ? Number(c.hrAvg) : null,
         hrMax: c.hrMax != null ? Number(c.hrMax) : null,
         kcal: c.kcal != null ? Number(c.kcal) : null,
-        note: '',
+        note: c.note || '',
       });
     });
-    (json.body || json.bodydata || {}).weight != null && (parsed.body.weight = Number(json.body.weight || json.bodydata.weight));
-    (json.body || json.bodydata || {}).bodyfat != null && (parsed.body.bodyfat = Number(json.body.bodyfat || json.bodydata.bodyfat));
-    if (json.note) parsed.notes.push(String(json.note).slice(0, 300));
+    const body = json.body || json.bodydata || {};
+    ['weight', 'bodyfat', 'waist'].forEach((k) => {
+      if (body[k] != null && Number.isFinite(Number(body[k]))) parsed.body[k] = Number(body[k]);
+    });
+    const aiNotes = Array.isArray(json.notes)
+      ? json.notes
+      : (json.note ? [json.note] : []);
+    aiNotes.map((n) => String(n || '').trim()).filter(Boolean).slice(0, 12).forEach((n) => {
+      parsed.notes.push(n.slice(0, 300));
+    });
     return parsed;
   }
 
@@ -973,7 +1232,10 @@
     const date = $('#entryDate').value || CF.todayISO();
     d.date = date;
     const typed = ($('#entryText').value || '').trim();
-    if (typed && !(d.notes || []).includes(typed)) d.notes = [...(d.notes || []), typed].slice(0, 12);
+    const textConsumedByAI = lastAIInputText !== null && typed === lastAIInputText;
+    if (typed && !textConsumedByAI && !(d.notes || []).includes(typed)) {
+      d.notes = [...(d.notes || []), typed].slice(0, 12);
+    }
     const hasContent = d.strength.length || d.cardio.length || Object.keys(d.body).length || state.draftImages.length || d.notes.length;
     if (!hasContent) { toast('内容还是空的'); return; }
     const images = state.draftImages.map((i) => ({ id: i.id, name: i.name }));
@@ -1000,7 +1262,9 @@
     state.draft = emptyDraft(date);
     state.draftImages = [];
     state.editingId = null;
+    lastAIInputText = null;
     $('#entryText').value = '';
+    $('#aiParseStatus').textContent = '';
     renderDraft();
     renderHero();
     renderEntryList();
@@ -1089,6 +1353,17 @@
     el.className = `status${kind ? ` ${kind}` : ''}`;
   }
 
+  function setSyncBusyUI(busy, mode) {
+    ['#btnSyncTest', '#btnSyncPull', '#btnSyncPush'].forEach((id) => {
+      const el = $(id);
+      if (el) el.disabled = !!busy;
+    });
+    const pull = $('#btnSyncPull');
+    const push = $('#btnSyncPush');
+    if (pull) pull.textContent = busy && mode === 'pull' ? '拉取中…' : '拉取';
+    if (push) push.textContent = busy && mode === 'push' ? '提交中…' : '提交';
+  }
+
   function applyMerged(merged) {
     state.entries = merged.entries.map(normalizeEntry);
     state.tombs = merged.tombstones || {};
@@ -1096,6 +1371,7 @@
     renderHero();
     renderEntryList();
     renderSettings();
+    hydrateImages($('#view-log'));
   }
 
   function hashStr(text) {
@@ -1128,6 +1404,9 @@
       cardio: e.cardio || [],
       body: e.body || {},
       notes: e.notes || [],
+      images: (e.images || []).map((x) => (typeof x === 'string' ? x : {
+        id: x.id || '', path: x.path || '', name: x.name || '', sha: x.sha || '',
+      })),
     }));
   }
 
@@ -1136,24 +1415,35 @@
       if (!silent) { toast('先到设置里填好仓库和 Token'); switchTab('settings'); }
       return;
     }
-    if (state.syncBusy) return;
+    if (state.syncBusy) {
+      if (!silent) toast('正在同步，请稍候');
+      return;
+    }
     state.syncBusy = true;
-    if (!silent) syncStatus('拉取中…');
+    if (!silent) {
+      setSyncBusyUI(true, 'pull');
+      syncStatus('正在连接 GitHub 并获取文件列表…');
+    }
     try {
-      const files = await CFSync.dayList(syncCfg());
+      const base = CFSync.dayBase(syncCfg());
+      const tree = await CFSync.tree(syncCfg());
+      const files = CFSync.dayMap(tree, base);
+      const treeSha = {};
+      tree.forEach((n) => { if (n.type === 'blob') treeSha[n.path] = n.sha; });
       const paths = Object.keys(files);
       const pending = paths.filter((p) => state.daySha[p] !== files[p]);
       const remoteEntries = [];
 
       for (let i = 0; i < pending.length; i += 1) {
         const path = pending[i];
-        if (!silent && pending.length > 4) syncStatus(`拉取中… ${i + 1}/${pending.length}`);
+        if (!silent) syncStatus(`正在读取变更记录 ${i + 1}/${pending.length}…`);
         const got = await CFSync.dayGet(syncCfg(), path);
         if (!got) continue;
         let doc = null;
         try { doc = JSON.parse(got.text); } catch (e) { continue; }
         if (!doc || !doc.date) continue;
         const entry = CFDay.docToEntry(doc);
+        entry._doc = doc;
         remoteEntries.push(entry);
         state.entryHash[doc.date] = entryFp(entry);
         state.daySha[path] = got.sha;
@@ -1169,7 +1459,6 @@
 
       // 远端索引也读一遍：内容一致就不再写，避免每次提交都改 generatedAt
       try {
-        const base = CFSync.dayBase(syncCfg());
         const monthsSet = Array.from(new Set(state.entries.map((e) => e.date.slice(0, 7)))).sort();
         const docs = state.entries.map((e) => CFDay.entryToDoc(e, e._doc));
         const { byMonth, months } = CFDay.buildIndexes(docs);
@@ -1181,8 +1470,12 @@
           localTexts[CFDay.rootPath(base)] = JSON.stringify({ schema: 1, generatedAt: new Date().toISOString(), source: 'app', months }, null, 1);
         }
         for (const p of Object.keys(localTexts)) {
+          const remoteSha = treeSha[p];
+          if (remoteSha && state.idxSha[p] === remoteSha && state.idxCanon[p]) continue;
           const got = await CFSync.dayGet(syncCfg(), p);
-          const remoteCanon = got && got.text ? canon(got.text) : null;
+          if (!got) continue;
+          state.idxSha[p] = got.sha;
+          const remoteCanon = got.text ? canon(got.text) : null;
           const localCanon = canon(localTexts[p]);
           if (remoteCanon) state.idxCanon[p] = remoteCanon;
           if (remoteCanon && remoteCanon === localCanon) state.idxHash[p] = hashStr(localCanon);
@@ -1193,16 +1486,69 @@
       save();
 
       const msg = paths.length
-        ? `已拉取 ${merged.entries.length} 天（新增 ${d.added}、更新 ${d.changed}${d.removed ? `、删除 ${d.removed}` : ''}）${pending.length ? `，读取 ${pending.length} 个文件` : '，无变化'}`
+        ? (pending.length
+          ? `增量读取 ${pending.length}/${paths.length} 个变更文件；合并后共 ${merged.entries.length} 天（新增 ${d.added}、更新 ${d.changed}${d.removed ? `、删除 ${d.removed}` : ''}）`
+          : `已是最新：远端 ${paths.length} 天，无变更文件`)
         : '远端还没有按天文件，首次提交会创建';
       syncStatus(msg, 'good');
       if (!silent) toast(msg);
+      state.syncBusy = false;
+      setSyncBusyUI(false);
       if (!paths.length) await doPush(true);
     } catch (e) {
       syncStatus(`拉取失败：${e.message}`, 'bad');
       if (!silent) toast(`拉取失败：${e.message}`);
     } finally {
       state.syncBusy = false;
+      setSyncBusyUI(false);
+    }
+  }
+
+  function imageExt(img, blob) {
+    const type = String((blob && blob.type) || '').toLowerCase();
+    if (type.includes('png')) return 'png';
+    if (type.includes('webp')) return 'webp';
+    if (type.includes('gif')) return 'gif';
+    if (type.includes('heic') || type.includes('heif')) return 'heic';
+    const m = /\.([a-z0-9]{2,4})$/i.exec((img && img.name) || '');
+    if (m) return m[1].toLowerCase().replace('jpeg', 'jpg');
+    return 'jpg';
+  }
+
+  async function uploadEntryImages(entry) {
+    const cfg = syncCfg();
+    const base = CFSync.dayBase(cfg);
+    for (const img of entry.images || []) {
+      if (!img || typeof img === 'string' || img.path) continue;
+
+      let blob = null;
+      if (img.id) {
+        const rec = await imgDB.get(img.id);
+        blob = rec && rec.blob;
+      }
+      if (!blob && img.dataUrl) blob = dataURLtoBlob(img.dataUrl);
+      if (!blob) throw new Error(`截图 ${img.name || img.id || ''} 不在本机，无法上传`);
+      if (blob.size > 950 * 1024) {
+        throw new Error(`截图 ${img.name || ''} 压缩后仍超过 GitHub API 单文件 1 MB 限制`);
+      }
+
+      const path = CFSync.imagePath(base, entry.date, img.id, imageExt(img, blob));
+      const content = CFSync.bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
+      const message = `上传截图 ${entry.date}${img.name ? ` ${img.name}` : ''}`;
+      let res;
+      try {
+        res = await CFSync.imagePut(cfg, path, content, null, message);
+      } catch (e) {
+        if (![409, 422].includes(e.status)) throw e;
+        const cur = await CFSync.imageGet(cfg, path);
+        res = await CFSync.imagePut(cfg, path, content, cur.sha, message);
+      }
+
+      img.path = path;
+      img.sha = res.sha;
+      img.size = blob.size;
+      img.contentType = blob.type;
+      img.uploadedAt = new Date().toISOString();
     }
   }
 
@@ -1211,42 +1557,65 @@
       if (!silent) { toast('先到设置里填好仓库和 Token'); switchTab('settings'); }
       return;
     }
-    if (state.syncBusy) return;
+    if (state.syncBusy) {
+      if (!silent) toast('正在同步，请稍候');
+      return;
+    }
     state.syncBusy = true;
-    if (!silent) syncStatus('提交中…');
+    if (!silent) {
+      setSyncBusyUI(true, 'push');
+      syncStatus('正在准备提交，先获取远端文件状态…');
+    }
     const base = CFSync.dayBase(syncCfg());
     const docs = [];
     let pushed = 0;
     let lastCommit = '';
     try {
-      // 远端已有的天：本地没拉过就先取原文当基底，避免用本地条目重建把 images/source 覆盖掉
-      const remotes = await CFSync.dayList(syncCfg());
+      // 一次 Git tree 拿到所有天文件 SHA；未变更的天不再请求文件内容。
+      const remoteTree = await CFSync.tree(syncCfg());
+      const remotes = CFSync.dayMap(remoteTree, base);
       for (let i = 0; i < state.entries.length; i += 1) {
         const entry = state.entries[i];
-        const guess = CFDay.pathFor(base, entry.date);
-        if (!entry._doc && remotes[guess]) {
-          const got = await CFSync.dayGet(syncCfg(), guess);
+        const path = CFDay.pathFor(base, entry.date);
+        const beforeFp = entryFp(entry);
+        const unchanged = !!(
+          state.daySha[path]
+          && remotes[path]
+          && state.daySha[path] === remotes[path]
+          && state.entryHash[entry.date] === beforeFp
+        );
+
+        // 没改过且远端 SHA 一致：不读文件、不上传、不提交；索引仍需该天的摘要 doc。
+        if (unchanged) {
+          docs.push(CFDay.entryToDoc(entry, entry._doc));
+          continue;
+        }
+
+        // 只有真正要提交时才取远端原文当基底，避免重建时覆盖 images/source。
+        if (!entry._doc && remotes[path]) {
+          const got = await CFSync.dayGet(syncCfg(), path);
           if (got && got.text) {
             try {
               const remoteDoc = JSON.parse(got.text);
               if (remoteDoc && remoteDoc.date === entry.date) {
                 entry._doc = remoteDoc;
-                state.daySha[guess] = got.sha || remotes[guess];
+                state.daySha[path] = got.sha || remotes[path];
               }
             } catch (e) { /* 坏文件就当没有 */ }
           }
         }
+
+        if (!silent) syncStatus(`正在处理第 ${i + 1}/${state.entries.length} 天：上传截图并写入记录…`);
+        await uploadEntryImages(entry);
+        const fp = entryFp(entry);
+
         const prev = entry._doc;
         const doc = CFDay.entryToDoc(entry, prev);
-        const path = CFDay.pathFor(base, doc.date);
         const text = JSON.stringify(doc, null, 1);
         docs.push(doc);
         entry._doc = doc;
-        const fp = entryFp(entry);
-        // 没改过且远端已有这一版：不重复提交
-        if (state.daySha[path] && state.entryHash[entry.date] === fp) continue;
 
-        if (!silent && state.entries.length > 6) syncStatus(`提交中… ${pushed + 1}/${state.entries.length}`);
+        if (!silent) syncStatus(`正在提交 ${doc.date}…`);
         let res;
         try {
           res = await CFSync.dayPut(syncCfg(), path, text, state.daySha[path], `训练记录 ${doc.date}`);
@@ -1283,9 +1652,11 @@
         const mc = canon(text);
         const h = hashStr(mc);
         if (state.idxHash[mPath] === h || state.idxCanon[mPath] === mc) continue;
+        if (!silent) syncStatus(`正在更新 ${month} 月索引…`);
         const res = await CFSync.dayPutFresh(syncCfg(), mPath, text, `索引 ${month}`);
         state.idxHash[mPath] = h;
         state.idxCanon[mPath] = mc;
+        state.idxSha[mPath] = res.sha;
         lastCommit = String(res.commit || '').slice(0, 7) || lastCommit;
         idx += 1;
       }
@@ -1295,9 +1666,11 @@
         const rc = canon(text);
         const h = hashStr(rc);
         if (state.idxCanon[rPath] === rc) { /* 只有时间戳变了，不写 */ } else if (state.idxHash[rPath] !== h) {
+          if (!silent) syncStatus('正在更新总索引…');
           const res = await CFSync.dayPutFresh(syncCfg(), rPath, text, '索引：全部月份');
           state.idxHash[rPath] = h;
           state.idxCanon[rPath] = rc;
+          state.idxSha[rPath] = res.sha;
           lastCommit = String(res.commit || '').slice(0, 7) || lastCommit;
           idx += 1;
         }
@@ -1318,12 +1691,14 @@
     } catch (e) {
       if (e.status === 409 && !retried) {
         state.syncBusy = false;
+        setSyncBusyUI(false);
         return doPush(silent, true);
       }
       syncStatus(`提交失败：${e.message}`, 'bad');
       if (!silent) toast(`提交失败：${e.message}`);
     } finally {
       state.syncBusy = false;
+      setSyncBusyUI(false);
     }
   }
 
@@ -1339,8 +1714,8 @@
     $('#entryDate').value = CF.todayISO();
     $('#exList').innerHTML = CF.EXERCISES.map((e) => `<option value="${e.n}"></option>`).join('');
     renderDraft();
-    switchTab('log');
     if (window.CFSync && !APK_MODE && location.protocol.startsWith('http')) window.CFSync.proxyBase = location.origin;
+    switchTab('log');
     if (syncReadable() && syncCfg().autoPull) setTimeout(() => doPull(true), 700);
     window.addEventListener('resize', debounce(() => { if (state.tab === 'stats') renderStats(); }, 250));
     if (!APK_MODE && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {

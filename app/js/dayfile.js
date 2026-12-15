@@ -15,6 +15,28 @@
   Day.monthPath = (base, month) => `${String(base || 'data/workouts').replace(/\/+$/, '')}/${month.slice(0, 4)}/${month.slice(5, 7)}/_index.json`;
   Day.rootPath = (base) => `${String(base || 'data/workouts').replace(/\/+$/, '')}/index.json`;
 
+  function imageKey(img) {
+    if (!img) return '';
+    if (typeof img === 'string') return img;
+    return img.id || img.path || img.sha || img.name || '';
+  }
+
+  function mergeImages(prevImages, entryImages) {
+    const map = new Map();
+    [...(prevImages || []), ...(entryImages || [])].forEach((img) => {
+      const key = imageKey(img);
+      if (!key) return;
+      const old = map.get(key);
+      if (old && typeof old === 'object' && typeof img === 'object') {
+        map.set(key, { ...old, ...img });
+      } else if (!old || typeof img === 'object') {
+        map.set(key, img);
+      }
+    });
+    return [...map.values()];
+  }
+  Day.mergeImages = mergeImages;
+
   /* ---------- entry → day doc ---------- */
   Day.rawLines = function (entry) {
     const lines = [];
@@ -85,7 +107,7 @@
       sessions,
       body: entry.body || {},
       notes: entry.notes || [],
-      images: (prev && prev.images) || [],
+      images: mergeImages(prev && prev.images, entry.images),
       updatedAt: entry.editedAt || new Date().toISOString(),
     };
     if (prev && prev.fixes && prev.fixes.length) doc.fixes = prev.fixes;
@@ -132,7 +154,7 @@
       cardio,
       body: doc.body || {},
       notes: doc.notes || [],
-      images: [],
+      images: Array.isArray(doc.images) ? doc.images : [],
       source: (doc.source && doc.source.heading) || '',
       editedAt: doc.updatedAt || '',
       _doc: doc,

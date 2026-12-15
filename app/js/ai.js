@@ -108,70 +108,60 @@
     return String(out).trim().slice(0, 40);
   };
 
-  const OCR_PROMPT = `你是健身记录整理助手。请读取这张截图里的训练数据，只输出 JSON，不要任何解释。
+  const TRAINING_PROMPT = `你是健身记录整理助手。请结合用户给出的文字（可能是语音转写）和一张或多张训练截图，整理成标准训练记录，只输出 JSON，不要解释。
 JSON 结构：
-{"date":"YYYY-MM-DD 或空","strength":[{"exercise":"动作中文名","sets":[{"weight":数字或0,"reps":数字,"sets":数字}]}],"cardio":[{"kind":"户外跑|跑步机|单车|划船机|椭圆机|跳绳","distanceKm":数字或null,"sec":秒数或null,"hrAvg":数字或null,"hrMax":数字或null,"kcal":数字或null}],"body":{"weight":数字或null,"bodyfat":数字或null},"note":"截图里其它值得记录的信息"}
+{
+  "date":"YYYY-MM-DD 或空",
+  "strength":[{"exercise":"动作中文名","group":"胸|背|腿|肩|手臂|核心|其他","perSide":false,"sets":[{"weight":数字或0,"reps":数字,"sets":数字,"note":"该组备注或空字符串"}],"note":"动作备注或空字符串"}],
+  "cardio":[{"kind":"户外跑|跑步机|单车|划船机|椭圆机|跳绳|其他有氧","distanceKm":数字或null,"sec":秒数或null,"paceSec":每公里秒数或null,"hrAvg":数字或null,"hrMax":数字或null,"kcal":数字或null,"note":"备注或空字符串"}],
+  "body":{"weight":数字或null,"bodyfat":数字或null,"waist":数字或null},
+  "notes":["需要保留的主观感受、伤痛、天气、路线、器械等信息"],
+  "empty":false
+}
 规则：
-1. 只写截图里明确出现的数字，看不清或没有的填 null，不要猜测、不要补算。
-2. 自重动作 weight 填 0。
-3. 力量训练的“重量×次数×组数”分别对应 weight/reps/sets。
-4. 时间是手表或设备截图上的总时长，换算成秒。
-5. 如果整张图没有任何训练数据，返回 {"empty":true}。`;
+1. 文字和截图互为补充；冲突时优先采用更清晰、更接近训练设备原始记录的数字，并在 notes 说明不确定项。
+2. 只写明确出现或用户明确表达的数据；看不清、没有的数字填 null，不要猜测、不要根据配速反推缺失距离之外的指标。
+3. 自重动作 weight 填 0；“重量×次数×组数”分别对应 weight/reps/sets。若用户说“5x5”且没有重量，sets 为 5、reps 为 5、weight 为 0。
+4. 时间统一换算成秒；配速 paceSec 是每公里秒数。
+5. 多张截图属于同一次训练时合并为一条记录，不要重复计算同一组数据。
+6. 用户的口语化描述要转成简洁训练备注，但不要丢失疼痛、疲劳、辅助、距离修正等关键信息。
+7. 如果文字和图片都没有可记录的训练内容，返回 {"empty":true}。`;
 
-  AI.extractFromImage = async function (cfg, dataUrl) {
-    const text = await request(cfg, {
+  AI.extractTraining = async function (cfg, input) {
+    const text = String((input && input.text) || '').trim();
+    const dataUrls = (input && input.images) || [];
+    if (!text && !dataUrls.length) throw new Error('请先填写训练描述或选择截图');
+
+    const userContent = [{
+      type: 'text',
+      text: TRAINING_PROMPT + (text ? `\n\n用户本次输入：\n${text}` : '\n\n本次只有截图，请按截图识别。'),
+    }];
+    dataUrls.forEach((u) => userContent.push({ type: 'image_url', image_url: { url: u } }));
+
+    const out = await request(cfg, {
       model: cfg.model,
       temperature: 0,
-      max_tokens: 3000,
+      max_tokens: 4000,
       messages: [
-        { role: 'system', content: '你只输出合法 JSON。' },
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: OCR_PROMPT },
-            { type: 'image_url', image_url: { url: dataUrl } },
-          ],
-        },
+        { role: 'system', content: '你只输出合法 JSON。多张图是同一场训练的不同截图，必须合并成一条记录。' },
+        { role: 'user', content: userContent },
       ],
     });
-    const json = safeJSON(text);
+    const json = safeJSON(out);
     if (!json) throw new Error('模型没有返回可解析的 JSON');
     return json;
+  };
+
+  AI.extractFromImage = async function (cfg, dataUrl) {
+    return AI.extractTraining(cfg, { images: [dataUrl] });
   };
 
   AI.extractFromShot = async function (cfg, dataUrls, text) {
-    const content = [{ type: 'text', text: OCR_PROMPT + (text ? `\n\n用户补充的文字：${text}` : '') }];
-    (dataUrls || []).forEach((u) => content.push({ type: 'image_url', image_url: { url: u } }));
-    const out = await request(cfg, {
-      model: cfg.model,
-      temperature: 0,
-      max_tokens: 3000,
-      messages: [
-        { role: 'system', content: '你只输出合法 JSON。多张图是同一场训练的不同截图，合并成一条记录；数字冲突时以更清晰的那张为准。' },
-        { role: 'user', content },
-      ],
-    });
-    const json = safeJSON(out);
-    if (!json) throw new Error('模型没有返回可解析的 JSON');
-    return json;
+    return AI.extractTraining(cfg, { images: dataUrls || [], text: text || '' });
   };
 
   AI.extractFromText = async function (cfg, text) {
-    const out = await request(cfg, {
-      model: cfg.model,
-      temperature: 0,
-      max_tokens: 3000,
-      messages: [
-        { role: 'system', content: '你只输出合法 JSON，不要解释。' },
-        {
-          role: 'user',
-          content: `把下面这段训练记录整理成 JSON，结构同：{"date":"YYYY-MM-DD 或空","strength":[{"exercise":"动作","sets":[{"weight":0,"reps":8,"sets":4}]}],"cardio":[{"kind":"户外跑|跑步机|单车|划船机|椭圆机","distanceKm":null,"sec":null,"hrAvg":null,"hrMax":null,"kcal":null}],"body":{},"note":""}。只写原文出现的数字，缺失填 null。\n\n${text}`,
-        },
-      ],
-    });
-    const json = safeJSON(out);
-    if (!json) throw new Error('模型没有返回可解析的 JSON');
-    return json;
+    return AI.extractTraining(cfg, { text });
   };
 
   AI.analyze = async function (cfg, context, question) {
