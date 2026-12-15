@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0d1117" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<title>AIFit · 训练记录</title>
+<title>AIFit · 智能健身</title>
 <link rel="manifest" href="./manifest.webmanifest" />
 <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -14,7 +14,7 @@
 <header class="topbar">
   <div class="brand">
     <span class="logo">🏋️</span>
-    <span class="brand-text">AIFit<em id="phaseLabel"></em></span>
+    <span class="brand-text">AIFit<em>智能健身</em></span>
   </div>
   <nav class="tabs">
     <button class="tab active" data-tab="log">记录</button>
@@ -152,7 +152,7 @@
       <div class="form-grid">
         <label>服务商<select id="aiPreset"></select></label>
         <label>API 地址<input id="aiBase" placeholder="https://api.deepseek.com" /></label>
-        <label>模型<input id="aiModel" placeholder="deepseek-chat" /></label>
+        <label>模型<input id="aiModel" placeholder="deepseek-flash" /></label>
         <label>API Key<input id="aiKey" type="password" placeholder="sk-..." /></label>
       </div>
       <label class="check"><input type="checkbox" id="aiProxy" checked /> 通过本地代理转发（解决浏览器跨域限制）</label>
@@ -211,7 +211,7 @@
 
     <div class="card">
       <h2>关于</h2>
-      <p class="tip">训练台把数据存在浏览器本地，配置了 GitHub 同步后每次保存自动提交；AI 功能（文字解析、截图识别、教练建议）全部走你选的 API，不内置本地模型。统计口径与仓库里的 TRAINING_LOG.md 一致——只记录写下来的数字，不推算缺失项。</p>
+      <p class="tip">AIFit 把数据存在本机，配置 GitHub 同步后每次保存自动提交；识别截图、整理文字、给建议全部走你选的 API，不内置本地模型。统计只算写下来的数字，缺的项不推算。</p>
       <p class="tip">iPhone / Android 可“添加到主屏幕”，Mac 上可在 Chrome / Edge 地址栏右侧点“安装”。</p>
     </div>
   </section>

@@ -1,4 +1,4 @@
-/* CrossFit 训练台 — 界面与状态管理 */
+/* AIFit — 界面与状态管理 */
 (function () {
   // APK（WebView 里 assets 通过 https://appassets.androidplatform.net 提供）没有本地转发服务，AI 与 GitHub 都直连
   const APK_MODE = location.host === 'appassets.androidplatform.net';
@@ -23,7 +23,7 @@
       token: '', useProxy: true, autoPull: true, autoPush: true,
       lastPullAt: '', lastPushAt: '', lastSha: '',
     },
-    ai: { preset: 'deepseek', base: 'https://api.deepseek.com', model: 'deepseek-chat', apiKey: '', useProxy: true },
+    ai: { preset: 'deepseek', base: 'https://api.deepseek.com', model: 'deepseek-flash', apiKey: '', useProxy: true },
   };
 
   const state = {
@@ -70,6 +70,7 @@
         if (state.settings.ai.preset === 'deepseek' && (!state.settings.ai.model || state.settings.ai.model === 'deepseek-chat')) {
           state.settings.ai.model = 'deepseek-flash';
           state.settings.ai.canVision = true;
+          setTimeout(save, 0);
         }
         state.settings.sync = Object.assign({}, DEFAULT_SETTINGS.sync, (data.settings || {}).sync || {});
         state.tombs = data.tombstones || {};

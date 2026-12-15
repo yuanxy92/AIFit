@@ -1,4 +1,4 @@
-/* CrossFit 训练台 — 核心逻辑：文本解析、统计、规则建议、导出
+/* AIFit — 核心逻辑：文本解析、统计、规则建议、导出
    无依赖，浏览器与 node 均可加载。 */
 (function (global) {
   'use strict';
