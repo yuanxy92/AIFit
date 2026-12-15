@@ -240,7 +240,7 @@
     renderShotStrip();
     const hasAny = d.strength.length || d.cardio.length || Object.keys(d.body).length;
     if (!hasAny && !state.draftImages.length) {
-      box.innerHTML = '<div class="hint">上传截图（可多张），需要时补一句文字，点“AI 识别并记录”。</div>';
+      box.innerHTML = '<div class="hint">选好截图就开始识别，结果在这里逐项核对。</div>';
       return;
     }
     let html = '<div class="draft">';
@@ -673,28 +673,6 @@
     $('#entryDate').value = CF.todayISO();
     $('#btnToday').onclick = () => { $('#entryDate').value = CF.todayISO(); };
 
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SR) {
-      const mic = $('#btnMic');
-      mic.hidden = false;
-      let rec = null;
-      mic.onclick = () => {
-        if (rec) { rec.stop(); rec = null; mic.textContent = '🎤 语音'; return; }
-        rec = new SR();
-        rec.lang = 'zh-CN';
-        rec.interimResults = false;
-        rec.continuous = false;
-        mic.textContent = '● 录音中';
-        rec.onresult = (e) => {
-          const t = Array.from(e.results).map((r) => r[0].transcript).join(' ');
-          $('#entryText').value = ($('#entryText').value ? $('#entryText').value + ' ' : '') + t;
-        };
-        rec.onerror = () => toast('语音识别失败，用键盘上的麦克风试试');
-        rec.onend = () => { rec = null; mic.textContent = '🎤 语音'; };
-        rec.start();
-      };
-    }
-
     $('#fileInput').onchange = async (ev) => {
       const files = Array.from(ev.target.files || []);
       for (const f of files) {
@@ -708,27 +686,22 @@
       renderDraft();
       ev.target.value = '';
       toast(`已加入 ${files.length} 张截图`);
+      await recognize($('#entryText').value.trim());
     };
 
-    $('#btnAIParse').onclick = async () => {
+    async function recognize(extraText) {
       if (state.aiBusy) return;
+      if (!state.draftImages.length) return;
       const cfg = aiCfg();
       const ready = !!cfg.model && (!!cfg.apiKey || /localhost|127\.0\.0\.1/.test(cfg.base || ''));
-      const text = $('#entryText').value.trim();
-      if (!state.draftImages.length && !text) { toast('先上传截图或写文字'); return; }
-      if (!ready) { toast('先到设置里配好模型和 Key'); switchTab('settings'); return; }
-      if (state.draftImages.length && !cfg.canVision) {
-        toast('当前模型不能读图，换一个多模态模型（火山方舟 / 智谱 GLM-4V / qwen-vl / GPT-4o）');
-        switchTab('settings');
-        return;
-      }
+      if (!ready) { toast('先到设置里配好模型和 Key'); return; }
+      if (!cfg.canVision) { toast('当前模型不能读图，换一个多模态模型'); switchTab('settings'); return; }
       state.aiBusy = true;
       $('#aiParseStatus').textContent = '识别中…';
       try {
-        const json = await AI.extractFromShot(cfg, state.draftImages.map((i) => i.dataUrl), text);
+        const json = await AI.extractFromShot(cfg, state.draftImages.map((i) => i.dataUrl), extraText || '');
         if (json.empty) throw new Error('截图里没读到训练数据');
         state.draft = mergeDraft(state.draft || emptyDraft($('#entryDate').value), draftFromAI(json));
-        if (text) state.draft.notes = Array.from(new Set([...(state.draft.notes || []), text]));
         renderDraft();
         $('#aiParseStatus').textContent = '';
         toast('识别完成，核对数字后保存');
@@ -738,7 +711,7 @@
       } finally {
         state.aiBusy = false;
       }
-    };
+    }
 
     $('#btnSave').onclick = saveEntry;
     $('#btnClear').onclick = () => {
@@ -999,6 +972,8 @@
     if (!d) { toast('没有可保存的内容'); return; }
     const date = $('#entryDate').value || CF.todayISO();
     d.date = date;
+    const typed = ($('#entryText').value || '').trim();
+    if (typed && !(d.notes || []).includes(typed)) d.notes = [...(d.notes || []), typed].slice(0, 12);
     const hasContent = d.strength.length || d.cardio.length || Object.keys(d.body).length || state.draftImages.length || d.notes.length;
     if (!hasContent) { toast('内容还是空的'); return; }
     const images = state.draftImages.map((i) => ({ id: i.id, name: i.name }));

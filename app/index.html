@@ -42,16 +42,11 @@
         <label class="shoot-btn">📷 上传截图
           <input type="file" id="fileInput" accept="image/*" multiple hidden />
         </label>
-        <button class="btn ghost" id="btnMic" hidden>🎤 语音</button>
         <span class="status" id="aiParseStatus"></span>
       </div>
       <div id="shotStrip" class="shot-strip"></div>
 
-      <textarea id="entryText" rows="2" placeholder="补一句：今天练了什么、哪里不舒服、重量有没有变（可留空，也可以直接用键盘语音输入）"></textarea>
-
-      <div class="btn-row">
-        <button class="btn primary" id="btnAIParse">AI 识别并记录</button>
-      </div>
+      <textarea id="entryText" rows="2" placeholder="想说点什么就写在这里，比如哪里不舒服、最后一组有没有辅助（可留空）"></textarea>
 
       <div id="parsePreview"></div>
 
@@ -59,7 +54,7 @@
         <button class="btn primary wide" id="btnSave">保存记录</button>
         <button class="btn ghost" id="btnClear">清空</button>
       </div>
-      <p class="tip">截图和文字一起交给多模态模型，识别出动作、重量、组次、距离、时长后先给草稿，你确认再保存。没有本地模型，也没有离线解析。</p>
+      <p class="tip">选好截图就自动识别，识别期间可以继续写；点“保存记录”才落库。</p>
     </div>
 
     <div class="card">
