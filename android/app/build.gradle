@@ -1,0 +1,37 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.yuanxy.crossfit'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.yuanxy.crossfit'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        debug { applicationIdSuffix '' }
+        release { minifyEnabled false }
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+}
+
+// 把 ../app 的静态资源同步进 APK；docs 与本地脚本不打包
+tasks.register('syncWebAssets', Sync) {
+    from(rootProject.file('../app')) {
+        exclude 'docs/**', 'serve.py', '启动.command', 'README.md', 'sw.js'
+    }
+    into layout.projectDirectory.dir('src/main/assets/www')
+}
+tasks.named('preBuild').configure { dependsOn 'syncWebAssets' }

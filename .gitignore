@@ -1,0 +1,18 @@
+# macOS
+.DS_Store
+
+# 本地服务日志
+*.log
+
+# 原始素材与个人数据（不随代码发布）
+data/
+images/
+dist/
+.secrets/
+
+# Android
+android/build/
+android/app/build/
+android/.gradle/
+android/local.properties
+android/app/src/main/assets/www/

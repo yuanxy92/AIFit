@@ -1,0 +1,287 @@
+/* GitHub 同步：把训练数据以 JSON 文件形式提交到仓库，多设备靠 git 对齐 */
+(function (global) {
+  'use strict';
+
+  const Sync = { proxyBase: '' };
+  const API_ROOT = 'https://api.github.com';
+
+  /* ---------- base64（UTF-8 安全） ---------- */
+  function b64encode(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  function b64decode(b64) {
+    const bin = atob(String(b64 || '').replace(/\s/g, ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  function cfgOf(c) {
+    return {
+      owner: String((c && c.owner) || '').trim(),
+      repo: String((c && c.repo) || '').trim(),
+      branch: String((c && c.branch) || 'main').trim() || 'main',
+      path: String((c && c.path) || '').trim().replace(/^\/+/, ''),
+      token: String((c && c.token) || '').trim(),
+      useProxy: !c || c.useProxy !== false,
+    };
+  }
+
+  Sync.isConfigured = function (c) {
+    const k = cfgOf(c);
+    return !!(k.owner && k.repo && k.path);
+  };
+
+  /* ---------- 请求 ---------- */
+  async function call(cfg, method, apiPath, body) {
+    const k = cfgOf(cfg);
+    const headers = { Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
+    if (k.token) headers.Authorization = `Bearer ${k.token}`;
+
+    let res;
+    if (k.useProxy && Sync.proxyBase) {
+      res = await fetch(`${Sync.proxyBase}/gh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(k.token ? { Authorization: `Bearer ${k.token}` } : {}) },
+        body: JSON.stringify({ method, path: apiPath, body }),
+      });
+    } else {
+      res = await fetch(API_ROOT + apiPath, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    }
+
+    const raw = await res.text();
+    let data = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch (e) { data = { raw }; }
+    if (!res.ok) {
+      const msg = (data && (data.message || (data.error && data.error.message))) || raw.slice(0, 200);
+      const err = new Error(`GitHub ${res.status}：${msg}`);
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    return { status: res.status, data };
+  }
+
+  Sync.test = async function (cfg) {
+    const k = cfgOf(cfg);
+    if (!k.owner || !k.repo) throw new Error('先填仓库 owner 和 repo');
+    const { data } = await call(cfg, 'GET', `/repos/${k.owner}/${k.repo}`);
+    return {
+      fullName: data.full_name,
+      private: !!data.private,
+      defaultBranch: data.default_branch,
+      canPush: !!(data.permissions && data.permissions.push),
+    };
+  };
+
+  /* ---------- 读 ---------- */
+  Sync.getFile = async function (cfg) {
+    const k = cfgOf(cfg);
+    try {
+      const { data } = await call(cfg, 'GET', `/repos/${k.owner}/${k.repo}/contents/${encodeURI(k.path)}?ref=${encodeURIComponent(k.branch)}`);
+      const text = data.content ? b64decode(data.content) : '';
+      return { sha: data.sha || null, text, data: safeParse(text) };
+    } catch (e) {
+      if (e.status === 404) return { sha: null, text: '', data: null };
+      throw e;
+    }
+  };
+
+  /* ---------- 写 ---------- */
+  Sync.putFile = async function (cfg, text, sha, message) {
+    const k = cfgOf(cfg);
+    const body = {
+      message: message || 'chore(training): 同步训练数据',
+      content: b64encode(text),
+      branch: k.branch,
+    };
+    if (sha) body.sha = sha;
+    const { data } = await call(cfg, 'PUT', `/repos/${k.owner}/${k.repo}/contents/${encodeURI(k.path)}`, body);
+    return { sha: (data.content && data.content.sha) || null, commit: (data.commit && data.commit.sha) || null };
+  };
+
+  /* ---------- 数据包 ---------- */
+  function safeParse(text) {
+    if (!text) return null;
+    try { return JSON.parse(text); } catch (e) { return null; }
+  }
+
+  Sync.pack = function (entries, tombstones) {
+    return {
+      app: 'crossfit-training',
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      entries: entries || [],
+      tombstones: tombstones || {},
+    };
+  };
+
+  function normalizePack(raw) {
+    if (!raw) return { entries: [], tombstones: {} };
+    if (Array.isArray(raw)) return { entries: raw, tombstones: {} };
+    return { entries: raw.entries || [], tombstones: raw.tombstones || {} };
+  }
+
+  const stamp = (e) => {
+    const t = Date.parse((e && e.editedAt) || '') || 0;
+    return t;
+  };
+
+  function unionById(a, b) {
+    const out = [];
+    const seen = new Set();
+    [...(a || []), ...(b || [])].forEach((x) => {
+      const key = x && (x.id || x.name);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      out.push(x);
+    });
+    return out;
+  }
+
+  /* 本地与远端按日期合并：editedAt 新的赢，同一版则合并图片与备注 */
+  Sync.merge = function (localPack, remotePack) {
+    const L = normalizePack(localPack);
+    const R = normalizePack(remotePack);
+    const map = new Map();
+
+    const put = (e) => {
+      if (!e || !e.date) return;
+      const cur = map.get(e.date);
+      if (!cur) { map.set(e.date, e); return; }
+      const a = stamp(e);
+      const b = stamp(cur);
+      if (a > b) { map.set(e.date, e); return; }
+      if (a === b) {
+        map.set(e.date, {
+          ...cur,
+          images: unionById(cur.images, e.images),
+          notes: [...new Set([...(cur.notes || []), ...(e.notes || [])])].slice(0, 12),
+        });
+      }
+    };
+
+    R.entries.forEach(put);
+    L.entries.forEach(put);
+
+    const tombstones = { ...R.tombstones };
+    Object.entries(L.tombstones || {}).forEach(([date, at]) => {
+      if (!tombstones[date] || String(at) > String(tombstones[date])) tombstones[date] = at;
+    });
+    Object.entries(tombstones).forEach(([date, at]) => {
+      const e = map.get(date);
+      const dead = Date.parse(at) || 0;
+      if (e && stamp(e) <= dead) map.delete(date);
+    });
+
+    const entries = [...map.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+    return { entries, tombstones };
+  };
+
+  function stable(v) {
+    if (Array.isArray(v)) return v.map(stable);
+    if (v && typeof v === 'object') {
+      const out = {};
+      Object.keys(v).sort().forEach((k) => { if (v[k] !== undefined) out[k] = stable(v[k]); });
+      return out;
+    }
+    return v;
+  }
+
+  const canon = (v) => JSON.stringify(stable(v));
+
+  Sync.diff = function (localEntries, mergedEntries) {
+    const localDates = new Set((localEntries || []).map((e) => e.date));
+    const mergedDates = new Set((mergedEntries || []).map((e) => e.date));
+    let added = 0;
+    let changed = 0;
+    (mergedEntries || []).forEach((e) => {
+      if (!localDates.has(e.date)) added += 1;
+      else {
+        const old = localEntries.find((x) => x.date === e.date);
+        if (canon(old) !== canon(e)) changed += 1;
+      }
+    });
+    let removed = 0;
+    localDates.forEach((d) => { if (!mergedDates.has(d)) removed += 1; });
+    return { added, changed, removed };
+  };
+
+  /* ---------- 按天文件同步（data/workouts/YYYY/MM/YYYY-MM-DD.json） ---------- */
+  Sync.dayBase = function (c) {
+    return String((c && c.path) || 'data/workouts').trim().replace(/^\/+|\/+$/g, '') || 'data/workouts';
+  };
+
+  function repoPath(cfg, path) {
+    const k = cfgOf(cfg);
+    return `/repos/${k.owner}/${k.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(k.branch)}`;
+  }
+
+  /* 一次拿到仓库里所有按天文件的 sha，避免逐文件探测 */
+  Sync.dayList = async function (cfg) {
+    const k = cfgOf(cfg);
+    const base = Sync.dayBase(cfg);
+    let data;
+    try {
+      ({ data } = await call(cfg, 'GET', `/repos/${k.owner}/${k.repo}/git/trees/${encodeURIComponent(k.branch)}?recursive=1`));
+    } catch (e) {
+      if (e.status === 404 || e.status === 409) return {};
+      throw e;
+    }
+    const out = {};
+    (data.tree || []).forEach((n) => {
+      if (n.type !== 'blob') return;
+      if (!n.path.startsWith(`${base}/`)) return;
+      if (!/\/(\d{4})\/(\d{2})\/\d{4}-\d{2}-\d{2}\.json$/.test(n.path)) return;
+      out[n.path] = n.sha;
+    });
+    return out;
+  };
+
+  Sync.dayGet = async function (cfg, path) {
+    try {
+      const { data } = await call(cfg, 'GET', repoPath(cfg, path));
+      return { sha: data.sha, text: data.content ? b64decode(data.content) : '' };
+    } catch (e) {
+      if (e.status === 404) return null;
+      throw e;
+    }
+  };
+
+  Sync.dayPut = async function (cfg, path, text, sha, message) {
+    const k = cfgOf(cfg);
+    const body = { message: message || `chore(training): ${path}`, content: b64encode(text), branch: k.branch };
+    if (sha) body.sha = sha;
+    const { data } = await call(cfg, 'PUT', `/repos/${k.owner}/${k.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`, body);
+    return { sha: (data.content && data.content.sha) || null, commit: (data.commit && data.commit.sha) || null };
+  };
+
+  Sync.dayDelete = async function (cfg, path, sha, message) {
+    const k = cfgOf(cfg);
+    await call(cfg, 'DELETE', `/repos/${k.owner}/${k.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`, {
+      message: message || `chore(training): 删除 ${path}`,
+      sha,
+      branch: k.branch,
+    });
+  };
+
+  /* 索引文件这类没有本地 sha 记录的文件：先查 sha 再写 */
+  Sync.dayPutFresh = async function (cfg, path, text, message) {
+    const cur = await Sync.dayGet(cfg, path);
+    return Sync.dayPut(cfg, path, text, cur && cur.sha, message);
+  };
+
+  Sync.b64 = { encode: b64encode, decode: b64decode };
+  global.CFSync = Sync;
+})(typeof window !== 'undefined' ? window : globalThis);
