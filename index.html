@@ -488,8 +488,8 @@
             </a>
             <ol>
               <li>先在 GitHub 新建一个<strong>私有仓库</strong>，用于保存按日期组织的 JSON 数据和训练图片。</li>
-              <li>进入<strong>「设置 → GitHub 同步」</strong>，填写仓库 owner、仓库名和分支；数据目录保持默认 <code>data/workouts</code> 即可。</li>
-              <li>在 GitHub 的 Fine-grained token 设置中，只为这一个仓库授予 <strong>Contents: Read and write</strong> 权限，并设置较短有效期。</li>
+              <li>进入<strong>「设置 → GitHub 同步」</strong>，填写仓库 owner、仓库名和分支；数据目录保持默认 <code>data/workouts</code> 即可，无需手动新建文件夹，首次提交会自动创建路径。</li>
+              <li>在 GitHub 的 Token 设置中，按自己的安全策略选择可访问仓库、权限范围和有效期；通常授予 <strong>Contents: Read and write</strong> 权限即可。</li>
               <li>粘贴 Token 后先点<strong>「测试连接」</strong>，再执行拉取；开启自动拉取和保存后自动提交，即可在多端同步。</li>
             </ol>
           </article>
