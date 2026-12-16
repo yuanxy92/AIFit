@@ -196,6 +196,73 @@
     .mock-line i { display: block; width: 68%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--green)); }
 
     section { padding: 42px 0; }
+    .mindset { padding-top: 18px; }
+    .mindset-card {
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      align-items: stretch;
+      gap: clamp(24px, 4vw, 52px);
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 32px;
+      padding: clamp(28px, 5vw, 54px);
+      background:
+        radial-gradient(circle at 8% 12%, rgba(117, 158, 185, 0.16), transparent 24rem),
+        radial-gradient(circle at 92% 88%, rgba(115, 169, 135, 0.16), transparent 22rem),
+        var(--surface);
+      box-shadow: var(--shadow);
+    }
+    .mindset-copy { display: flex; flex-direction: column; justify-content: center; }
+    .mindset-anxiety {
+      margin: 0;
+      color: var(--muted);
+      font-size: clamp(16px, 2vw, 19px);
+      line-height: 1.75;
+    }
+    .mindset-turn {
+      margin-top: 24px;
+      font-size: clamp(18px, 2.2vw, 22px);
+      font-weight: 700;
+      color: var(--text);
+    }
+    .mindset-title {
+      margin: 4px 0 18px;
+      font-size: clamp(52px, 8vw, 88px);
+      line-height: 1;
+      letter-spacing: -0.07em;
+      color: var(--text);
+    }
+    .mindset-title span {
+      background: linear-gradient(135deg, var(--accent-strong), var(--green));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .mindset-bottom {
+      margin: 0;
+      color: var(--muted);
+      font-size: clamp(16px, 2vw, 19px);
+      line-height: 1.75;
+    }
+    .mindset-actions { margin-top: 26px; }
+    .mindset-art {
+      display: grid;
+      place-items: center;
+      min-width: 0;
+    }
+    .mindset-art img {
+      display: block;
+      width: min(430px, 100%);
+      height: auto;
+      border-radius: 26px;
+      box-shadow: 0 22px 54px rgba(38, 61, 78, 0.18);
+    }
+    @media (max-width: 860px) {
+      .mindset-card { grid-template-columns: 1fr; }
+      .mindset-art { order: -1; }
+      .mindset-art img { width: min(340px, 100%); }
+    }
+
     .section-head { max-width: 720px; margin-bottom: 26px; }
     .section-head h2 { margin: 0; font-size: clamp(26px, 3.4vw, 38px); letter-spacing: -0.035em; }
     .section-head p { margin: 10px 0 0; color: var(--muted); }
@@ -396,6 +463,31 @@
             </div>
           </div>
           <div class="mock-line"><i></i></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="mindset" aria-label="产品理念">
+      <div class="mindset-card">
+        <div class="mindset-copy">
+          <p class="mindset-anxiety">
+            曾经，我也很焦虑。<br />
+            怕跟不上 AI 的发展速度，<br />
+            怕自己被时代淘汰。
+          </p>
+          <div class="mindset-turn">后来，我想明白了：</div>
+          <h2 class="mindset-title"><span>练起来。</span></h2>
+          <p class="mindset-bottom">
+            模型可以不断迭代，<br />
+            身体也要跟上版本更新。<br />
+            把更好的身体留给更强的模型。
+          </p>
+          <div class="actions mindset-actions">
+            <a class="button primary" href="#start">开始记录一次训练</a>
+          </div>
+        </div>
+        <div class="mindset-art">
+          <img src="assets/motivation.jpg" alt="黄色卡通角色在瑜伽垫上认真做训练的插画" width="1398" height="1687" loading="lazy" />
         </div>
       </div>
     </section>
