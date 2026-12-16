@@ -283,6 +283,16 @@
       font-weight: 800;
     }
     .step h3 { margin: 0; font-size: 17px; }
+    .shot {
+      display: block;
+      margin: 14px 0 16px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--surface-solid);
+      box-shadow: 0 10px 24px rgba(38, 61, 78, 0.10);
+    }
+    .shot img { display: block; width: 100%; height: auto; }
     .step ol { margin: 12px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
     .step li { margin: 9px 0; }
     .step strong { color: var(--text); }
@@ -441,6 +451,9 @@
               <span class="step-num">1</span>
               <h3>记录一次训练</h3>
             </div>
+            <a class="shot" href="assets/guide-record.png" target="_blank" rel="noopener noreferrer">
+              <img src="assets/guide-record.png" alt="AIFit 记录页演示：选择日期、填写训练内容并保存" loading="lazy" width="390" height="844" />
+            </a>
             <ol>
               <li>打开<strong>「记录」</strong>页，用日期选择器确认训练日期，或点<strong>「今天」</strong>回到当天。</li>
               <li>按需上传训练截图、填写备注；只有截图或只有文字也可以保存。</li>
@@ -454,6 +467,9 @@
               <span class="step-num">2</span>
               <h3>配置 AI 整理</h3>
             </div>
+            <a class="shot" href="assets/guide-ai.png" target="_blank" rel="noopener noreferrer">
+              <img src="assets/guide-ai.png" alt="AIFit 模型设置页演示：填写服务商、模型和 API Key" loading="lazy" width="390" height="844" />
+            </a>
             <ol>
               <li>进入<strong>「设置 → 模型」</strong>，选择模型服务商；使用默认服务商时，API 地址和模型名会自动填好。</li>
               <li>填入你在模型服务商控制台创建的 API Key。需要识别截图时，选择支持视觉输入的模型。</li>
@@ -467,6 +483,9 @@
               <span class="step-num">3</span>
               <h3>配置 GitHub 同步</h3>
             </div>
+            <a class="shot" href="assets/guide-sync.png" target="_blank" rel="noopener noreferrer">
+              <img src="assets/guide-sync.png" alt="AIFit GitHub 同步设置页演示：填写仓库信息和访问 Token" loading="lazy" width="390" height="844" />
+            </a>
             <ol>
               <li>先在 GitHub 新建一个<strong>私有仓库</strong>，用于保存按日期组织的 JSON 数据和训练图片。</li>
               <li>进入<strong>「设置 → GitHub 同步」</strong>，填写仓库 owner、仓库名和分支；数据目录保持默认 <code>data/workouts</code> 即可。</li>
