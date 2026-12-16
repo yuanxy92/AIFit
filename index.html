@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="AIFit 是一个本地优先的个人训练记录工具，支持力量与有氧记录、截图整理、趋势统计和 GitHub 同步。" />
+  <title>AIFit · 智能健身记录</title>
+  <link rel="icon" href="assets/icon.png" />
+  <style>
+    :root {
+      --bg: #f5f8fa;
+      --surface: rgba(255, 255, 255, 0.82);
+      --surface-solid: #ffffff;
+      --text: #182530;
+      --muted: #60717f;
+      --line: rgba(24, 37, 48, 0.10);
+      --accent: #466d89;
+      --accent-strong: #365872;
+      --accent-soft: #e7f0f5;
+      --green: #5f9275;
+      --shadow: 0 24px 70px rgba(38, 61, 78, 0.12);
+      --radius: 24px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #10171d;
+        --surface: rgba(24, 34, 42, 0.78);
+        --surface-solid: #18222a;
+        --text: #edf4f8;
+        --muted: #a8b7c2;
+        --line: rgba(237, 244, 248, 0.10);
+        --accent: #91b8d1;
+        --accent-strong: #b6d4e7;
+        --accent-soft: rgba(145, 184, 209, 0.14);
+        --green: #83c29e;
+        --shadow: 0 24px 70px rgba(0, 0, 0, 0.34);
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 12% -8%, rgba(117, 158, 185, 0.24), transparent 34rem),
+        radial-gradient(circle at 92% 4%, rgba(115, 169, 135, 0.18), transparent 30rem),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", system-ui, sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    .container { width: min(1080px, calc(100% - 32px)); margin: 0 auto; }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      border-bottom: 1px solid transparent;
+      backdrop-filter: saturate(180%) blur(18px);
+      -webkit-backdrop-filter: saturate(180%) blur(18px);
+    }
+    .nav {
+      height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: -0.02em; }
+    .brand img { width: 32px; height: 32px; border-radius: 9px; box-shadow: 0 8px 22px rgba(0,0,0,.18); }
+    .nav-links { display: flex; align-items: center; gap: 18px; color: var(--muted); font-size: 14px; }
+    .nav-links a:hover { color: var(--text); }
+    .nav-github {
+      padding: 8px 13px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--text) !important;
+    }
+
+    main { padding-bottom: 72px; }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      align-items: center;
+      gap: 56px;
+      padding: 76px 0 54px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 18px;
+      padding: 6px 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .badge::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 0 4px rgba(95, 146, 117, 0.14);
+    }
+    h1 {
+      margin: 0;
+      max-width: 680px;
+      font-size: clamp(38px, 6vw, 64px);
+      line-height: 1.08;
+      letter-spacing: -0.055em;
+    }
+    .hero p.lead {
+      margin: 22px 0 0;
+      max-width: 620px;
+      color: var(--muted);
+      font-size: clamp(16px, 2vw, 19px);
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-weight: 650;
+      font-size: 14px;
+      border: 1px solid var(--line);
+      transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+    }
+    .button:hover { transform: translateY(-1px); }
+    .button.primary {
+      color: #fff;
+      background: linear-gradient(135deg, var(--accent), var(--accent-strong));
+      border-color: transparent;
+      box-shadow: 0 14px 30px rgba(70, 109, 137, 0.24);
+    }
+    .button.secondary { background: var(--surface); }
+    .platforms { margin-top: 18px; color: var(--muted); font-size: 13px; }
+
+    .hero-visual {
+      position: relative;
+      min-height: 420px;
+      display: grid;
+      place-items: center;
+    }
+    .app-card {
+      width: min(360px, 100%);
+      padding: 22px;
+      border: 1px solid var(--line);
+      border-radius: 30px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      transform: rotate(1.5deg);
+    }
+    .app-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+    .app-name { display: flex; align-items: center; gap: 9px; font-weight: 750; }
+    .app-name img { width: 28px; height: 28px; border-radius: 8px; }
+    .pill { padding: 4px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; }
+    .mock-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px;
+      margin-top: 10px;
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      background: var(--surface-solid);
+    }
+    .mock-icon {
+      flex: 0 0 auto;
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border-radius: 12px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 800;
+    }
+    .mock-copy { min-width: 0; }
+    .mock-copy strong { display: block; font-size: 14px; }
+    .mock-copy span { display: block; color: var(--muted); font-size: 12px; }
+    .mock-line { height: 8px; border-radius: 99px; background: var(--line); margin-top: 14px; overflow: hidden; }
+    .mock-line i { display: block; width: 68%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--green)); }
+
+    section { padding: 42px 0; }
+    .section-head { max-width: 720px; margin-bottom: 26px; }
+    .section-head h2 { margin: 0; font-size: clamp(26px, 3.4vw, 38px); letter-spacing: -0.035em; }
+    .section-head p { margin: 10px 0 0; color: var(--muted); }
+
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .feature {
+      min-height: 190px;
+      padding: 22px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: 0 12px 36px rgba(38, 61, 78, 0.06);
+    }
+    .feature .emoji {
+      width: 42px;
+      height: 42px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 16px;
+      border-radius: 14px;
+      background: var(--accent-soft);
+      font-size: 20px;
+    }
+    .feature h3 { margin: 0 0 8px; font-size: 17px; }
+    .feature p { margin: 0; color: var(--muted); font-size: 14px; }
+
+    .privacy {
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      padding: clamp(24px, 4vw, 38px);
+      background:
+        linear-gradient(135deg, rgba(117, 158, 185, 0.13), rgba(115, 169, 135, 0.10)),
+        var(--surface);
+      box-shadow: var(--shadow);
+    }
+    .privacy h2 { margin: 0 0 18px; font-size: clamp(25px, 3vw, 34px); letter-spacing: -0.03em; }
+    .privacy-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 26px; }
+    .privacy-item { display: flex; gap: 11px; align-items: flex-start; }
+    .check {
+      flex: 0 0 auto;
+      width: 22px;
+      height: 22px;
+      display: grid;
+      place-items: center;
+      margin-top: 2px;
+      border-radius: 50%;
+      background: rgba(95, 146, 117, 0.16);
+      color: var(--green);
+      font-size: 13px;
+      font-weight: 900;
+    }
+    .privacy-item p { margin: 0; color: var(--muted); font-size: 14px; }
+    .privacy-item strong { color: var(--text); }
+
+    footer {
+      padding: 28px 0 42px;
+      color: var(--muted);
+      font-size: 13px;
+      border-top: 1px solid var(--line);
+    }
+    .footer-row { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+    @media (max-width: 860px) {
+      .hero { grid-template-columns: 1fr; padding-top: 52px; gap: 34px; }
+      .hero-visual { min-height: 360px; order: -1; }
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 620px) {
+      .nav-links a:not(.nav-github) { display: none; }
+      .hero { padding-top: 38px; }
+      .hero-visual { min-height: 330px; }
+      .grid, .privacy-grid { grid-template-columns: 1fr; }
+      .feature { min-height: auto; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#top" aria-label="AIFit 首页">
+        <img src="assets/icon.png" alt="AIFit 图标" />
+        <span>AIFit</span>
+      </a>
+      <nav class="nav-links" aria-label="页面导航">
+        <a href="#features">功能</a>
+        <a href="#privacy">数据与隐私</a>
+        <a class="nav-github" href="https://github.com/yuanxy92/AIFit" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="container">
+    <section class="hero">
+      <div>
+        <div class="badge">本地优先的个人训练记录工具</div>
+        <h1>把每一次训练，沉淀成可回顾的数据。</h1>
+        <p class="lead">
+          AIFit 面向力量、跑步、骑行等日常训练，提供记录、截图整理、趋势统计、图片留存和多端同步。
+          界面保持简单，数据优先保存在你自己的设备与仓库中。
+        </p>
+        <div class="actions">
+          <a class="button primary" href="#features">了解功能</a>
+          <a class="button secondary" href="https://github.com/yuanxy92/AIFit" target="_blank" rel="noopener noreferrer">查看 GitHub 仓库</a>
+        </div>
+        <div class="platforms">支持 macOS 与 Android，也可在浏览器中使用。</div>
+      </div>
+
+      <div class="hero-visual" aria-hidden="true">
+        <div class="app-card">
+          <div class="app-top">
+            <div class="app-name"><img src="assets/icon.png" alt="" /><span>AIFit</span></div>
+            <span class="pill">训练记录</span>
+          </div>
+          <div class="mock-row">
+            <div class="mock-icon">力</div>
+            <div class="mock-copy">
+              <strong>力量训练</strong>
+              <span>动作、组次、重量与备注</span>
+            </div>
+          </div>
+          <div class="mock-row">
+            <div class="mock-icon">氧</div>
+            <div class="mock-copy">
+              <strong>有氧记录</strong>
+              <span>距离、时长、配速与心率</span>
+            </div>
+          </div>
+          <div class="mock-row">
+            <div class="mock-icon">图</div>
+            <div class="mock-copy">
+              <strong>训练截图</strong>
+              <span>本地缓存，按需查看高清原图</span>
+            </div>
+          </div>
+          <div class="mock-line"><i></i></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="section-head">
+        <h2>围绕长期训练记录做的核心功能</h2>
+        <p>不追求复杂的社交和课程体系，先把记录、整理、统计和同步做可靠。</p>
+      </div>
+      <div class="grid">
+        <article class="feature">
+          <div class="emoji">📝</div>
+          <h3>快速记录</h3>
+          <p>按日期记录力量动作、有氧数据、体重体脂和训练备注，支持编辑与历史回顾。</p>
+        </article>
+        <article class="feature">
+          <div class="emoji">📷</div>
+          <h3>截图整理</h3>
+          <p>可结合文字与多张训练截图生成结构化内容，保存前仍由你核对和修改。</p>
+        </article>
+        <article class="feature">
+          <div class="emoji">📈</div>
+          <h3>趋势统计</h3>
+          <p>查看训练量、力量容量、有氧距离、配速心率、估算 1RM 和体重变化。</p>
+        </article>
+        <article class="feature">
+          <div class="emoji">🔄</div>
+          <h3>GitHub 同步</h3>
+          <p>训练数据可同步到你自己的 GitHub 仓库，支持增量拉取、推送合并与删除标记。</p>
+        </article>
+        <article class="feature">
+          <div class="emoji">🖼️</div>
+          <h3>图片管理</h3>
+          <p>截图保存在本地数据库并可同步，大图自动压缩，查看时按需加载远端原图。</p>
+        </article>
+        <article class="feature">
+          <div class="emoji">💬</div>
+          <h3>AI 教练</h3>
+          <p>结合近期训练、指定日期和动作历史回答问题，可使用自己的模型服务配置。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="privacy">
+      <div class="privacy">
+        <h2>数据与隐私</h2>
+        <div class="privacy-grid">
+          <div class="privacy-item">
+            <span class="check">✓</span>
+            <p><strong>不内置个人训练数据。</strong>本介绍页不包含真实训练记录、截图、体重、日期或仓库数据。</p>
+          </div>
+          <div class="privacy-item">
+            <span class="check">✓</span>
+            <p><strong>无需注册 AIFit 账号。</strong>应用数据保存在本机，同步目标由你自己的 GitHub 仓库决定。</p>
+          </div>
+          <div class="privacy-item">
+            <span class="check">✓</span>
+            <p><strong>密钥由本机保存。</strong>模型 API Key 与 GitHub Token 保存在应用本地配置中，不会写入本网站。</p>
+          </div>
+          <div class="privacy-item">
+            <span class="check">✓</span>
+            <p><strong>使用外部服务时遵循对应配置。</strong>AI 请求与 GitHub 同步会连接你填写的服务地址和仓库。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <span>AIFit · 简单、本地优先的训练记录工具</span>
+      <span>macOS · Android · Web</span>
+    </div>
+  </footer>
+</body>
+</html>
