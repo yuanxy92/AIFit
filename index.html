@@ -250,6 +250,60 @@
     .privacy-item p { margin: 0; color: var(--muted); font-size: 14px; }
     .privacy-item strong { color: var(--text); }
 
+    .tutorial {
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      padding: clamp(24px, 4vw, 38px);
+      background: var(--surface);
+      box-shadow: 0 12px 36px rgba(38, 61, 78, 0.06);
+    }
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 24px;
+    }
+    .step {
+      padding: 22px;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      background: var(--surface-solid);
+    }
+    .step-head { display: flex; align-items: center; gap: 11px; margin-bottom: 8px; }
+    .step-num {
+      flex: 0 0 auto;
+      width: 30px;
+      height: 30px;
+      display: grid;
+      place-items: center;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+      font-size: 14px;
+      font-weight: 800;
+    }
+    .step h3 { margin: 0; font-size: 17px; }
+    .step ol { margin: 12px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
+    .step li { margin: 9px 0; }
+    .step strong { color: var(--text); }
+    .step code {
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+      font-size: 0.92em;
+      white-space: nowrap;
+    }
+    .tutorial-note {
+      margin: 18px 0 0;
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: var(--accent-soft);
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .tutorial-note strong { color: var(--text); }
+
     footer {
       padding: 28px 0 42px;
       color: var(--muted);
@@ -267,8 +321,8 @@
       .nav-links a:not(.nav-github) { display: none; }
       .hero { padding-top: 38px; }
       .hero-visual { min-height: 330px; }
-      .grid, .privacy-grid { grid-template-columns: 1fr; }
-      .feature { min-height: auto; }
+      .grid, .privacy-grid, .steps { grid-template-columns: 1fr; }
+      .feature, .step { min-height: auto; }
     }
   </style>
 </head>
@@ -280,6 +334,7 @@
         <span>AIFit</span>
       </a>
       <nav class="nav-links" aria-label="页面导航">
+        <a href="#start">快速开始</a>
         <a href="#features">功能</a>
         <a href="#privacy">数据与隐私</a>
         <a class="nav-github" href="https://github.com/yuanxy92/AIFit" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -297,8 +352,8 @@
           界面保持简单，数据优先保存在你自己的设备与仓库中。
         </p>
         <div class="actions">
-          <a class="button primary" href="#features">了解功能</a>
-          <a class="button secondary" href="https://github.com/yuanxy92/AIFit" target="_blank" rel="noopener noreferrer">查看 GitHub 仓库</a>
+          <a class="button primary" href="#start">查看快速开始</a>
+          <a class="button secondary" href="#features">了解功能</a>
         </div>
         <div class="platforms">支持 macOS 与 Android，也可在浏览器中使用。</div>
       </div>
@@ -371,6 +426,58 @@
           <h3>AI 教练</h3>
           <p>结合近期训练、指定日期和动作历史回答问题，可使用自己的模型服务配置。</p>
         </article>
+      </div>
+    </section>
+
+    <section id="start">
+      <div class="tutorial">
+        <div class="section-head">
+          <h2>三步开始使用</h2>
+          <p>可以先只在本机记录；需要 AI 整理或多端同步时，再按下面步骤配置。</p>
+        </div>
+        <div class="steps">
+          <article class="step">
+            <div class="step-head">
+              <span class="step-num">1</span>
+              <h3>记录一次训练</h3>
+            </div>
+            <ol>
+              <li>打开<strong>「记录」</strong>页，用日期选择器确认训练日期，或点<strong>「今天」</strong>回到当天。</li>
+              <li>按需上传训练截图、填写备注；只有截图或只有文字也可以保存。</li>
+              <li>点<strong>「AI 解析并保存」</strong>。未配置模型时，可先将原图和备注原样保存。</li>
+              <li>保存后在<strong>「最近的记录」</strong>中核对动作、重量、有氧数据和图片，也可以继续编辑修正。</li>
+            </ol>
+          </article>
+
+          <article class="step">
+            <div class="step-head">
+              <span class="step-num">2</span>
+              <h3>配置 AI 整理</h3>
+            </div>
+            <ol>
+              <li>进入<strong>「设置 → 模型」</strong>，选择模型服务商；使用默认服务商时，API 地址和模型名会自动填好。</li>
+              <li>填入你在模型服务商控制台创建的 API Key。需要识别截图时，选择支持视觉输入的模型。</li>
+              <li>保持页面默认的网络转发选项；如果连接失败，再按页面提示切换代理设置。</li>
+              <li>回到记录页保存训练内容。AI 解析结果会先进入可编辑状态，确认后才会写入记录；AI 教练也使用同一套配置。</li>
+            </ol>
+          </article>
+
+          <article class="step">
+            <div class="step-head">
+              <span class="step-num">3</span>
+              <h3>配置 GitHub 同步</h3>
+            </div>
+            <ol>
+              <li>先在 GitHub 新建一个<strong>私有仓库</strong>，用于保存按日期组织的 JSON 数据和训练图片。</li>
+              <li>进入<strong>「设置 → GitHub 同步」</strong>，填写仓库 owner、仓库名和分支；数据目录保持默认 <code>data/workouts</code> 即可。</li>
+              <li>在 GitHub 的 Fine-grained token 设置中，只为这一个仓库授予 <strong>Contents: Read and write</strong> 权限，并设置较短有效期。</li>
+              <li>粘贴 Token 后先点<strong>「测试连接」</strong>，再执行拉取；开启自动拉取和保存后自动提交，即可在多端同步。</li>
+            </ol>
+          </article>
+        </div>
+        <p class="tutorial-note">
+          <strong>安全提示：</strong>API Key 和 GitHub Token 只保存在应用本地配置中；请使用私有仓库和最小权限 Token，不要公开设置页截图、导出的配置 JSON 或 Token 字符串。
+        </p>
       </div>
     </section>
 
