@@ -10,7 +10,7 @@
       base: 'https://api.deepseek.com',
       model: 'deepseek-flash',
       canVision: true,
-      hint: '多模态，文字和截图都能处理。账号里可用的是 deepseek-flash 和 deepseek-v4-pro；两者都会先“思考”，所以单次响应偏慢。',
+      hint: 'deepseek-flash 当前对应 DeepSeek-V4.1-Flash；也可切换为 deepseek-v4-pro。训练记录整理会关闭思考以提高结构化速度，教练对话可选择思考强度。',
     },
     ark: {
       label: '火山方舟（豆包）',
@@ -70,41 +70,163 @@
     try { return JSON.parse(t); } catch (e) { return null; }
   }
 
-  async function request(cfg, body) {
+  function endpoint(cfg) {
     const base = trimBase(cfg.base);
     if (!base) throw new Error('还没有填写 API 地址');
     if (!cfg.model) throw new Error('还没有填写模型名');
     const target = `${base}/chat/completions`;
     const useProxy = !!cfg.useProxy && cfg.proxyBase;
-    const url = useProxy ? `${cfg.proxyBase}/proxy` : target;
-    const payload = useProxy ? { url: target, body } : body;
+    return {
+      url: useProxy ? `${cfg.proxyBase}/proxy` : target,
+      payload: useProxy ? { url: target } : {},
+      useProxy,
+    };
+  }
+
+  function authHeaders(cfg) {
     const headers = { 'Content-Type': 'application/json' };
     if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+    return headers;
+  }
 
-    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(payload) });
-    const raw = await res.text();
-    if (!res.ok) {
-      let msg = raw.slice(0, 300);
-      try { const j = JSON.parse(raw); msg = j.error?.message || j.message || msg; } catch (e) {}
-      throw new Error(`HTTP ${res.status}：${msg}`);
+  function messageText(msg) {
+    const content = msg && msg.content;
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) return content.map((c) => (typeof c === 'string' ? c : c.text || '')).join('');
+    return '';
+  }
+
+  function isDeepSeek(cfg) {
+    return cfg?.preset === 'deepseek' || /deepseek\.com/i.test(cfg?.base || '');
+  }
+
+  function applyDeepSeekOptions(body, cfg, options = {}) {
+    if (!isDeepSeek(cfg)) return body;
+    if (options.structured) {
+      body.thinking = { type: 'disabled' };
+      delete body.reasoning_effort;
+      return body;
     }
-    let data;
-    try { data = JSON.parse(raw); } catch (e) { throw new Error('返回内容不是 JSON'); }
-    const msg = data.choices?.[0]?.message || {};
-    const content = msg.content;
-    if (typeof content === 'string' && content.trim()) return content;
-    if (Array.isArray(content) && content.length) return content.map((c) => c.text || '').join('');
-    if (data.choices?.[0]?.finish_reason === 'length') throw new Error('模型把 token 都花在思考上，没输出正文；把 max_tokens 调大或换非推理模型');
+    const effort = options.effort === 'max' ? 'max' : (options.effort === 'fast' ? 'fast' : 'high');
+    if (effort === 'fast') {
+      body.thinking = { type: 'disabled' };
+      delete body.reasoning_effort;
+    } else {
+      body.thinking = { type: 'enabled' };
+      body.reasoning_effort = effort;
+      // 思考模式下 temperature 等参数不生效，显式删除避免误导。
+      delete body.temperature;
+      delete body.top_p;
+      delete body.presence_penalty;
+      delete body.frequency_penalty;
+    }
+    if (body.stream) body.stream_options = { include_usage: true };
+    return body;
+  }
+
+  async function readError(res) {
+    const raw = await res.text().catch(() => '');
+    let msg = raw.slice(0, 500);
+    try {
+      const j = JSON.parse(raw);
+      msg = j.error?.message || j.message || msg;
+    } catch (_) { /* 保留原始错误文本 */ }
+    return new Error(`HTTP ${res.status}：${msg || res.statusText}`);
+  }
+
+  async function request(cfg, body, signal) {
+    const ep = endpoint(cfg);
+    const payload = ep.useProxy ? { ...ep.payload, body } : body;
+    const res = await fetch(ep.url, {
+      method: 'POST',
+      headers: authHeaders(cfg),
+      body: JSON.stringify(payload),
+      signal,
+    });
+    if (!res.ok) throw await readError(res);
+    const data = await res.json();
+    const text = messageText(data.choices?.[0]?.message);
+    if (text.trim()) return text;
+    if (data.choices?.[0]?.finish_reason === 'length') {
+      throw new Error('模型把 token 都花在思考上，没输出正文；请重试或换响应更快的模型。');
+    }
     throw new Error('返回里没有正文（message.content 为空）');
   }
 
+  async function* streamRequest(cfg, body, signal) {
+    const ep = endpoint(cfg);
+    const payload = ep.useProxy ? { ...ep.payload, body } : body;
+    const res = await fetch(ep.url, {
+      method: 'POST',
+      headers: authHeaders(cfg),
+      body: JSON.stringify(payload),
+      signal,
+    });
+    if (!res.ok) throw await readError(res);
+
+    const contentType = res.headers.get('Content-Type') || '';
+    if (!res.body || contentType.includes('application/json')) {
+      const data = await res.json();
+      const text = messageText(data.choices?.[0]?.message);
+      if (text) yield { type: 'content', text };
+      yield { type: 'done', finishReason: data.choices?.[0]?.finish_reason || null };
+      return;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let finishReason = null;
+
+    const handleLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed || !trimmed.startsWith('data:')) return null;
+      const dataText = trimmed.slice(5).trim();
+      if (!dataText || dataText === '[DONE]') return dataText === '[DONE]' ? { done: true } : null;
+      let data;
+      try { data = JSON.parse(dataText); } catch (_) { return null; }
+      const choice = data.choices?.[0] || {};
+      const delta = choice.delta || choice.message || {};
+      const events = [];
+      if (data.usage) events.push({ type: 'usage', usage: data.usage });
+      const reasoning = delta.reasoning_content || delta.reasoning;
+      if (reasoning) events.push({ type: 'reasoning', text: reasoning });
+      const text = messageText(delta);
+      if (text) events.push({ type: 'content', text });
+      if (choice.finish_reason) {
+        finishReason = choice.finish_reason;
+        events.push({ type: 'done', finishReason });
+      }
+      return events.length ? events : null;
+    };
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline;
+      while ((newline = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        const result = handleLine(line);
+        if (Array.isArray(result)) yield* result;
+        else if (result?.done) return;
+      }
+    }
+    if (buffer.trim()) {
+      const result = handleLine(buffer);
+      if (Array.isArray(result)) yield* result;
+    }
+    yield { type: 'done', finishReason };
+  }
+
   AI.test = async function (cfg) {
-    const out = await request(cfg, {
+    const out = await request(cfg, applyDeepSeekOptions({
       model: cfg.model,
       messages: [{ role: 'user', content: '只回复两个字：可用' }],
       temperature: 0,
       max_tokens: 64,
-    });
+    }, cfg, { structured: true }));
     return String(out).trim().slice(0, 40);
   };
 
@@ -112,6 +234,8 @@
 JSON 结构：
 {
   "date":"YYYY-MM-DD 或空",
+  "dateReason":"日期来自截图标题、设备时间、用户文字还是日期选择器；没有明确依据时说明使用选择器日期",
+  "strengthMinutes":数字或null,
   "strength":[{"exercise":"动作中文名","group":"胸|背|腿|肩|手臂|核心|其他","perSide":false,"sets":[{"weight":数字或0,"reps":数字,"sets":数字,"note":"该组备注或空字符串"}],"note":"动作备注或空字符串"}],
   "cardio":[{"kind":"户外跑|跑步机|单车|划船机|椭圆机|跳绳|其他有氧","distanceKm":数字或null,"sec":秒数或null,"paceSec":每公里秒数或null,"hrAvg":数字或null,"hrMax":数字或null,"kcal":数字或null,"note":"备注或空字符串"}],
   "body":{"weight":数字或null,"bodyfat":数字或null,"waist":数字或null},
@@ -122,31 +246,50 @@ JSON 结构：
 1. 文字和截图互为补充；冲突时优先采用更清晰、更接近训练设备原始记录的数字，并在 notes 说明不确定项。
 2. 只写明确出现或用户明确表达的数据；看不清、没有的数字填 null，不要猜测、不要根据配速反推缺失距离之外的指标。
 3. 自重动作 weight 填 0；“重量×次数×组数”分别对应 weight/reps/sets。若用户说“5x5”且没有重量，sets 为 5、reps 为 5、weight 为 0。
-4. 时间统一换算成秒；配速 paceSec 是每公里秒数。
+4. 时间统一换算成秒；配速 paceSec 是每公里秒数。力量训练总时长只有在截图或文字明确给出时才填写 strengthMinutes，不要按组数估算。
 5. 多张截图属于同一次训练时合并为一条记录，不要重复计算同一组数据。
 6. 用户的口语化描述要转成简洁训练备注，但不要丢失疼痛、疲劳、辅助、距离修正等关键信息。
-7. 如果文字和图片都没有可记录的训练内容，返回 {"empty":true}。`;
+7. 如果文字和图片都没有可记录的训练内容，返回 {"empty":true}。
+8. 日期必须以系统给出的“日期基准”为准；“今天、昨天、前天”等相对日期按该基准换算。只有文字或截图明确显示日期时才能改年份/日期，不要根据历史训练内容猜测年份；没有明确日期时返回日期选择器中的日期。`;
+
+  function localDateISO(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
 
   AI.extractTraining = async function (cfg, input) {
     const text = String((input && input.text) || '').trim();
     const dataUrls = (input && input.images) || [];
     if (!text && !dataUrls.length) throw new Error('请先填写训练描述或选择截图');
 
+    const now = input && input.now ? new Date(input.now) : new Date();
+    const todayDate = Number.isNaN(now.getTime()) ? new Date() : now;
+    const today = localDateISO(todayDate);
+    const yesterdayDate = new Date(todayDate);
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+    const yesterday = localDateISO(yesterdayDate);
+    const selectedDate = /^\d{4}-\d{2}-\d{2}$/.test(input && input.selectedDate)
+      ? input.selectedDate
+      : today;
+    const dateContext = `\n\n日期基准：今天是 ${today}，昨天是 ${yesterday}；用户在日期选择器中选择的日期是 ${selectedDate}。只有文字或截图明确给出其他日期时才覆盖这些基准，不得自行使用其他年份。`;
+
     const userContent = [{
       type: 'text',
-      text: TRAINING_PROMPT + (text ? `\n\n用户本次输入：\n${text}` : '\n\n本次只有截图，请按截图识别。'),
+      text: TRAINING_PROMPT + dateContext + (text ? `\n\n用户本次输入：\n${text}` : '\n\n本次只有截图，请按截图识别。'),
     }];
     dataUrls.forEach((u) => userContent.push({ type: 'image_url', image_url: { url: u } }));
 
-    const out = await request(cfg, {
+    const out = await request(cfg, applyDeepSeekOptions({
       model: cfg.model,
       temperature: 0,
-      max_tokens: 4000,
+      max_tokens: 6000,
       messages: [
         { role: 'system', content: '你只输出合法 JSON。多张图是同一场训练的不同截图，必须合并成一条记录。' },
         { role: 'user', content: userContent },
       ],
-    });
+    }, cfg, { structured: true }));
     const json = safeJSON(out);
     if (!json) throw new Error('模型没有返回可解析的 JSON');
     return json;
@@ -164,23 +307,78 @@ JSON 结构：
     return AI.extractTraining(cfg, { text });
   };
 
-  AI.analyze = async function (cfg, context, question) {
-    const sys = `你是一位有 10 年经验的力量与耐力教练，同时懂运动生理学。用户在做长期力量+有氧训练记录（硬拉、卧推、深蹲、引体、跑步、单车）。
+  AI.chatStream = async function (cfg, options = {}) {
+    const messages = Array.isArray(options.messages) ? options.messages.slice(-40) : [];
+    if (options.system) messages.unshift({ role: 'system', content: options.system });
+    if (!messages.some((m) => m.role === 'user')) throw new Error('请先输入问题');
+
+    const body = applyDeepSeekOptions({
+      model: cfg.model,
+      temperature: 0.4,
+      max_tokens: options.maxTokens || 12000,
+      stream: true,
+      messages,
+    }, cfg, { effort: options.effort || 'high' });
+
+    let content = '';
+    let reasoning = '';
+    let finishReason = null;
+    for await (const ev of streamRequest(cfg, body, options.signal)) {
+      if (ev.type === 'reasoning') {
+        reasoning += ev.text;
+        options.onReasoning?.(reasoning);
+      } else if (ev.type === 'content') {
+        content += ev.text;
+        options.onDelta?.(content, ev.text);
+      } else if (ev.type === 'usage') {
+        options.onUsage?.(ev.usage);
+      } else if (ev.type === 'done') {
+        finishReason = ev.finishReason;
+      }
+    }
+
+    if (!content.trim()) {
+      if (reasoning.trim()) {
+        const err = new Error('模型只返回了思考过程、没有最终回答，请重试或切换为快速模式。');
+        err.reasoning = reasoning;
+        throw err;
+      }
+      throw new Error('返回里没有正文，请重试。');
+    }
+    if (finishReason === 'length') {
+      options.onWarning?.('输出达到长度上限，后半部分可能被截断；可以让教练继续展开。');
+    }
+    return content;
+  };
+
+  AI.analyze = async function (cfg, context, question, signal) {
+    let text = '';
+    await AI.analyzeStream(cfg, context, question, {
+      signal,
+      onDelta: (full) => { text = full; },
+    });
+    return text;
+  };
+
+  AI.analyzeStream = async function (cfg, context, question, handlers = {}) {
+    const system = `你是一位有 10 年经验的力量与耐力教练，同时懂运动生理学。用户在做长期力量+有氧训练记录（硬拉、卧推、深蹲、引体、跑步、单车）。
 要求：
 1. 先看数据再下结论，引用具体数字（重量、次数、周容量、配速、心率）。
 2. 输出 3～5 条建议，每条一句话结论 + 一至两句依据与具体做法（组次、重量、频率）。
 3. 指出 1 个最需要修正的问题，并给出本周就能执行的调整。
 4. 中文、口语化、不要客套话、不要重复题目、不要编造数据中没有的指标。
-5. 用 Markdown 小标题与短列表，总长度控制在 500 字以内。`;
-    const user = `我的训练数据结构化摘要如下（JSON）：\n${JSON.stringify(context, null, 1)}\n\n${question ? `我的问题：${question}` : '请分析短期（近 4 周）与长期（近 3 个月）趋势，给出下一阶段的训练建议。'}`;
-    return request(cfg, {
-      model: cfg.model,
-      temperature: 0.4,
-      max_tokens: 3000,
-      messages: [
-        { role: 'system', content: sys },
-        { role: 'user', content: user },
-      ],
+5. 用 Markdown 小标题与短列表；如果数据不足，明确说缺什么。
+
+当前训练数据 JSON：
+${JSON.stringify(context, null, 1)}`;
+    return AI.chatStream(cfg, {
+      ...handlers,
+      system,
+      effort: handlers.effort || 'high',
+      messages: [{
+        role: 'user',
+        content: question || '请分析短期（近 4 周）与长期（近 3 个月）趋势，给出下一阶段的训练建议。',
+      }],
     });
   };
 

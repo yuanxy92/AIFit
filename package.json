@@ -1,9 +1,10 @@
 {
   "name": "aifit-desktop",
-  "version": "1.4.3",
+  "version": "1.5.2",
   "private": true,
   "description": "AIFit 智能健身桌面端（Tauri）",
   "scripts": {
+    "test": "node --test tests/*.test.js",
     "tauri": "tauri",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build"

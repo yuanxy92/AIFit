@@ -10,6 +10,11 @@ images/
 dist/
 .secrets/
 
+# Node / Tauri
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+
 # Android
 android/build/
 android/app/build/

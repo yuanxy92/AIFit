@@ -14,6 +14,7 @@
   Day.monthOf = (date) => date.slice(0, 7);
   Day.monthPath = (base, month) => `${String(base || 'data/workouts').replace(/\/+$/, '')}/${month.slice(0, 4)}/${month.slice(5, 7)}/_index.json`;
   Day.rootPath = (base) => `${String(base || 'data/workouts').replace(/\/+$/, '')}/index.json`;
+  Day.tombstonePath = (base) => `${String(base || 'data/workouts').replace(/\/+$/, '')}/tombstones.json`;
 
   function imageKey(img) {
     if (!img) return '';
@@ -40,6 +41,7 @@
   /* ---------- entry → day doc ---------- */
   Day.rawLines = function (entry) {
     const lines = [];
+    if (entry.strengthSec) lines.push(`- 力量时长：${Math.round(entry.strengthSec / 60)} 分钟`);
     (entry.strength || []).forEach((s) => {
       const items = (s.items || []).map((i) => `${i.weight === 0 ? '自重' : `${i.weight} kg`}×${i.reps}×${i.sets}`).join('，');
       lines.push(`- ${s.exercise}：${items}${s.note ? `（${s.note}）` : ''}`);
@@ -67,6 +69,7 @@
       sessions.push({
         id: `${date}-strength`,
         kind: 'strength',
+        sec: entry.strengthSec != null ? Number(entry.strengthSec) : null,
         strength: strength.map((s) => ({
           exercise: s.exercise,
           group: s.group || '其他',
@@ -120,7 +123,11 @@
   Day.docToEntry = function (doc) {
     const strength = [];
     const cardio = [];
+    let strengthSec = null;
     (doc.sessions || []).forEach((s) => {
+      if (s.kind === 'strength' && s.sec != null && Number.isFinite(Number(s.sec))) {
+        strengthSec = Number(s.sec);
+      }
       (s.strength || []).forEach((ex) => {
         strength.push({
           exercise: ex.exercise,
@@ -150,6 +157,7 @@
     return {
       id: `d-${doc.date}`,
       date: doc.date,
+      strengthSec,
       strength,
       cardio,
       body: doc.body || {},

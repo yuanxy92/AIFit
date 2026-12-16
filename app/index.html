@@ -1,28 +1,55 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#0d1117" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+<meta name="theme-color" content="#171310" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <title>AIFit · 智能健身</title>
+<link rel="icon" type="image/png" href="./icons/icon-192.png" />
+<link rel="apple-touch-icon" href="./icons/icon-192.png" />
 <link rel="manifest" href="./manifest.webmanifest" />
+<script>
+(function () {
+  try {
+    var saved = JSON.parse(localStorage.getItem('crossfit.app.data.v1') || '{}');
+    var mode = (saved.settings && saved.settings.theme) || 'dark';
+    var accent = (saved.settings && saved.settings.accent) || 'orange';
+    var palette = (saved.settings && saved.settings.palette) || 'sand';
+    var accents = ['green', 'blue', 'orange', 'purple', 'pink'];
+    var palettes = ['sand', 'mist', 'mint', 'lavender', 'rose'];
+    if (accents.indexOf(accent) === -1) accent = 'orange';
+    if (palettes.indexOf(palette) === -1) palette = 'sand';
+    var dark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.dataset.accent = accent;
+    document.documentElement.dataset.palette = palette;
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = dark ? '#171310' : '#f7f2ec';
+  } catch (e) {
+    document.documentElement.dataset.theme = 'dark';
+    document.documentElement.dataset.accent = 'orange';
+    document.documentElement.dataset.palette = 'sand';
+  }
+})();
+</script>
 <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
 <header class="topbar">
   <div class="brand">
-    <span class="logo">🏋️</span>
+    <img class="logo" src="./icons/icon-192.png" alt="AIFit" />
     <span class="brand-text">AIFit<em>智能健身</em></span>
   </div>
-  <nav class="tabs">
-    <button class="tab active" data-tab="log">记录</button>
-    <button class="tab" data-tab="stats">统计</button>
-    <button class="tab" data-tab="advice">建议</button>
-    <button class="tab" data-tab="settings">设置</button>
-  </nav>
 </header>
+
+<nav class="tabs" aria-label="主导航">
+  <button class="tab active" data-tab="log">记录</button>
+  <button class="tab" data-tab="stats">统计</button>
+  <button class="tab" data-tab="advice">AI 教练</button>
+  <button class="tab" data-tab="settings">设置</button>
+</nav>
 
 <main class="wrap">
   <!-- 记录 -->
@@ -42,20 +69,20 @@
         <label class="shoot-btn">📷 上传截图
           <input type="file" id="fileInput" accept="image/*" multiple hidden />
         </label>
-        <button type="button" class="btn ghost" id="btnAIParse">AI 解析文字和截图</button>
         <span class="status" id="aiParseStatus"></span>
       </div>
       <div id="shotStrip" class="shot-strip"></div>
 
       <textarea id="entryText" rows="2" placeholder="想说点什么就写在这里，比如哪里不舒服、最后一组有没有辅助（可留空）"></textarea>
+      <div class="quick-fill" id="quickFill"></div>
 
       <div id="parsePreview"></div>
 
       <div class="save-row">
-        <button class="btn primary wide" id="btnSave">保存记录</button>
+        <button class="btn primary wide" id="btnSave">AI 解析并保存</button>
         <button class="btn ghost" id="btnClear">清空</button>
       </div>
-      <p class="tip">可以先写文字、选截图，再点“AI 解析文字和截图”；核对结果后点“保存记录”。只保存原图和备注也可以。</p>
+      <p class="tip">写一段文字或选择截图后直接保存，会自动交给 AI 整理；也可以只保存原图和备注。保存后仍可编辑修正。</p>
     </div>
 
     <div class="card">
@@ -66,82 +93,143 @@
 
   <!-- 统计 -->
   <section class="view" id="view-stats">
+    <div class="card total-card">
+      <div class="card-head"><h3>累计总览</h3><span class="badge">全部记录</span></div>
+      <div class="total-grid" id="totalGrid"></div>
+      <p class="tip">旧记录缺少结构化力量时长时，按备注中的力量截图时间轴估算；可在编辑记录时修正。</p>
+    </div>
+
     <div class="chips" id="periodChips">
-      <button class="chip-btn" data-period="7">近 7 天</button>
-      <button class="chip-btn active" data-period="28">近 28 天</button>
-      <button class="chip-btn" data-period="90">近 90 天</button>
+      <button class="chip-btn" data-period="7">周</button>
+      <button class="chip-btn active" data-period="30">月</button>
+      <button class="chip-btn" data-period="365">年</button>
       <button class="chip-btn" data-period="all">全部</button>
     </div>
+    <p class="tip">图表支持鼠标悬停，或在手机上点按/拖动数据点查看明细。</p>
 
     <div class="kpis" id="kpiGrid"></div>
 
+    <div class="card">
+      <div class="card-head"><h3>阶段分析</h3><span class="badge" id="analysisRange">近 28 天</span></div>
+      <div id="analysisBody"></div>
+    </div>
+
     <div class="grid-2">
       <div class="card">
-        <h3>每周训练次数</h3>
+        <h3>训练次数分布</h3>
         <div id="chartSessions" class="chart-box"></div>
       </div>
       <div class="card">
-        <h3>每周力量容量</h3>
+        <h3>力量容量分布</h3>
         <div id="chartTonnage" class="chart-box"></div>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-head">
-        <h3>动作趋势</h3>
-        <select id="exSelect"></select>
+      <div class="card-head run-head">
+        <h3>跑步趋势</h3>
+        <div class="segmented" id="runMetricChips">
+          <button type="button" data-run-metric="pace">配速</button>
+          <button type="button" data-run-metric="hr">心率</button>
+          <button type="button" data-run-metric="duration">时长</button>
+          <button type="button" data-run-metric="efficiency">每搏距离</button>
+        </div>
       </div>
-      <div id="chartEx" class="chart-box"></div>
-    </div>
-
-    <div class="grid-2">
-      <div class="card">
-        <h3>跑步配速</h3>
-        <div id="chartPace" class="chart-box"></div>
-      </div>
-      <div class="card">
-        <h3>跑步心率</h3>
-        <div id="chartHr" class="chart-box"></div>
-      </div>
+      <div class="run-summary" id="runSummary"></div>
+      <div id="chartRun" class="chart-box"></div>
+      <p class="chart-note" id="runChartNote">柱为距离，线为所选指标；点按数据点可看单次明细。</p>
     </div>
 
     <div class="card">
-      <h3>体重</h3>
+      <div class="card-head">
+        <h3>体重</h3>
+      </div>
+      <div class="weight-form">
+        <input type="date" id="weightDate" aria-label="体重日期" />
+        <input type="number" id="weightInput" step="0.1" min="20" max="300" placeholder="体重 kg" />
+        <input type="number" id="weightFatInput" step="0.1" min="3" max="70" placeholder="体脂 %（可选）" />
+        <button class="btn primary" id="btnSaveWeight">记录</button>
+      </div>
       <div id="chartWeight" class="chart-box"></div>
     </div>
 
     <div class="card">
       <h3>力量最好成绩</h3>
       <div id="prTable" class="table-wrap"></div>
+      <p class="chart-note">表中“估算 1RM”由最好一组的重量和次数按 Epley 公式计算；自重加负重动作会合并体重折算，仅用于横向比较和观察趋势。</p>
     </div>
 
     <div class="card">
       <h3>有氧分布</h3>
       <div id="cardioTable" class="table-wrap"></div>
     </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h3>动作趋势与估算 1RM</h3>
+        <select id="exSelect" aria-label="选择动作"></select>
+      </div>
+      <div id="chartEx" class="chart-box"></div>
+      <p class="chart-note">有负重记录时按 Epley 公式估算单次最大重量（1RM）；纯自重动作显示当次完成总次数。引体向上等“自重＋负重”动作按体重与额外负重合并折算。估算值只用于观察趋势，不等于实测极限。</p>
+    </div>
   </section>
 
-  <!-- 建议 -->
+  <!-- AI 教练 -->
   <section class="view" id="view-advice">
-    <div class="card">
-      <div class="card-head"><h2>体检清单</h2><span class="badge">本地规则 · 不用联网</span></div>
-      <p class="tip">下面这些是按阈值算出来的硬指标（频次、周容量环比、平台期、体重趋势），不是 AI，也不需要 Key。要“像教练那样给方案”，用下面的 AI 教练。</p>
-      <div id="insightList" class="insight-list"></div>
-    </div>
-
-    <div class="card">
-      <div class="card-head"><h2>AI 教练</h2><span class="badge ai">走 API</span></div>
-      <textarea id="aiQuestion" rows="2" placeholder="想问什么？留空就做一次整体分析，例如：下个月想跑 10 公里破 60 分钟，怎么安排？"></textarea>
-      <div class="btn-row">
-        <button class="btn primary" id="btnAI">生成分析</button>
-        <span class="status" id="aiStatus"></span>
+    <div class="card coach-card">
+      <div class="card-head">
+        <h2>AI 教练</h2>
+        <div class="coach-head-actions">
+          <label class="coach-effort">思考
+            <select id="coachEffort">
+              <option value="fast">快速</option>
+              <option value="high" selected>标准</option>
+              <option value="max">深度</option>
+            </select>
+          </label>
+          <button type="button" class="btn ghost small" id="btnCoachReset">新对话</button>
+        </div>
       </div>
-      <div id="aiOutput" class="md"></div>
+      <div class="coach-thread" id="coachThread"></div>
+      <div class="coach-composer">
+        <textarea id="aiQuestion" rows="2" placeholder="继续追问，例如：把下周安排细化到每天…"></textarea>
+        <button class="btn primary" id="btnAI">发送</button>
+      </div>
+      <div class="coach-meta">
+        <span class="status" id="aiStatus"></span>
+        <span>Enter 发送 · Shift+Enter 换行</span>
+      </div>
     </div>
   </section>
 
   <!-- 设置 -->
   <section class="view" id="view-settings">
+    <div class="card">
+      <div class="card-head"><h2>外观</h2><span class="badge">主题</span></div>
+      <div class="segmented theme-switch" id="themeMode" role="group" aria-label="主题模式">
+        <button type="button" data-theme="system">跟随系统</button>
+        <button type="button" data-theme="light">浅色</button>
+        <button type="button" data-theme="dark">深色</button>
+      </div>
+      <div class="accent-head">配色风格</div>
+      <div class="accent-picker" id="palettePicker" role="radiogroup" aria-label="配色风格">
+        <button type="button" class="accent-option palette-option" data-palette="sand" role="radio"><i class="palette-dot" style="--p-bg:#f7f2ec;--p-accent:#cf9868"></i><span>暖沙</span></button>
+        <button type="button" class="accent-option palette-option" data-palette="mist" role="radio"><i class="palette-dot" style="--p-bg:#eef4f7;--p-accent:#759eb9"></i><span>雾蓝</span></button>
+        <button type="button" class="accent-option palette-option" data-palette="mint" role="radio"><i class="palette-dot" style="--p-bg:#edf6f0;--p-accent:#73a987"></i><span>薄荷</span></button>
+        <button type="button" class="accent-option palette-option" data-palette="lavender" role="radio"><i class="palette-dot" style="--p-bg:#f3eff9;--p-accent:#a088c0"></i><span>薰衣</span></button>
+        <button type="button" class="accent-option palette-option" data-palette="rose" role="radio"><i class="palette-dot" style="--p-bg:#f8eef1;--p-accent:#cf8292"></i><span>蔷薇</span></button>
+      </div>
+      <div class="accent-head">强调色</div>
+      <div class="accent-picker" id="accentPicker" role="radiogroup" aria-label="强调色">
+        <button type="button" class="accent-option" data-accent="green" role="radio"><i class="accent-dot" style="--dot:#73a987"></i><span>鼠尾草</span></button>
+        <button type="button" class="accent-option" data-accent="blue" role="radio"><i class="accent-dot" style="--dot:#759eb9"></i><span>雾蓝</span></button>
+        <button type="button" class="accent-option" data-accent="orange" role="radio"><i class="accent-dot" style="--dot:#cf9868"></i><span>杏橙</span></button>
+        <button type="button" class="accent-option" data-accent="purple" role="radio"><i class="accent-dot" style="--dot:#a088c0"></i><span>薰衣紫</span></button>
+        <button type="button" class="accent-option" data-accent="pink" role="radio"><i class="accent-dot" style="--dot:#cf8292"></i><span>蜜桃粉</span></button>
+      </div>
+      <p class="tip">每套配色会一起调整背景、卡片和强调色；也可以在下方单独改强调色。选择会保存在本机。</p>
+    </div>
+
     <div class="card">
       <div class="card-head"><h2>模型</h2><span class="badge" id="aiCap">未配置</span></div>
       <p class="tip">一个模型干两件事：解析文字、读截图、给建议都用它。选一个多模态服务商即可，不用分别配文本和视觉。</p>
@@ -159,15 +247,15 @@
 
     <div class="card">
       <div class="card-head"><h2>GitHub 同步</h2><span class="badge" id="syncBadge">未配置</span></div>
-      <p class="tip">训练数据按天写成 <code>YYYY/MM/YYYY-MM-DD.json</code>，截图传到 <code>images/YYYY/MM/</code>，和 <code>scripts/summarize_days.py</code>、报告脚本读的是同一套文件；每次保存自动 commit。建议使用私有仓库，截图和训练记录不会公开。</p>
+      <p class="tip">训练数据按天写成 <code>YYYY/MM/YYYY-MM-DD.json</code>，截图传到 <code>images/YYYY/MM/</code>，和 <code>scripts/summarize_days.py</code>、报告脚本读的是同一套文件；每次保存自动 commit。数据目录保持默认即可，无需在仓库中手动新建文件夹，首次提交会自动创建路径。建议使用私有仓库，截图和训练记录不会公开。截图未超过约 900KB 时保留原文件；超过后会转成 JPG，并逐步调整质量和尺寸。</p>
       <div class="form-grid">
-        <label>仓库 owner<input id="syncOwner" placeholder="yuanxy" autocomplete="off" /></label>
-        <label>仓库名<input id="syncRepo" placeholder="CrossFit" autocomplete="off" /></label>
+        <label>仓库 owner<input id="syncOwner" placeholder="your-github-name" autocomplete="off" /></label>
+        <label>仓库名<input id="syncRepo" placeholder="your-private-repo" autocomplete="off" /></label>
         <label>分支<input id="syncBranch" placeholder="main" autocomplete="off" /></label>
         <label>数据目录<input id="syncPath" placeholder="data/workouts" autocomplete="off" /></label>
       </div>
       <label>Access Token<input id="syncToken" type="password" placeholder="github_pat_..." autocomplete="off" /></label>
-      <p class="tip">建议在 GitHub → Settings → Developer settings → Fine-grained tokens 里新建一个，只授权这一个仓库的 <b>Contents: Read and write</b>，有效期设短一点。Token 存在本机浏览器，不会发给别人。</p>
+      <p class="tip">可在 GitHub → Settings → Developer settings → Fine-grained tokens 中创建 Token，按自己的安全策略选择可访问仓库、权限范围和有效期；通常只需 <b>Contents: Read and write</b>。Token 只存在本机浏览器，不会发给别人。</p>
       <label class="check"><input type="checkbox" id="syncProxy" checked /> 通过本地代理访问 GitHub（推荐，免跨域问题）</label>
       <label class="check"><input type="checkbox" id="syncAutoPull" checked /> 打开 app 时自动拉取</label>
       <label class="check"><input type="checkbox" id="syncAutoPush" checked /> 保存记录后自动提交</label>
@@ -176,6 +264,28 @@
         <button class="btn ghost" id="btnSyncPull">拉取</button>
         <button class="btn primary" id="btnSyncPush">提交</button>
         <span class="status" id="syncStatus"></span>
+      </div>
+      <div class="sync-progress" id="syncProgress" hidden>
+        <div class="sync-progress-track"><div class="sync-progress-bar" id="syncProgressBar"></div></div>
+        <div class="sync-progress-meta">
+          <span id="syncProgressLabel">准备中…</span>
+          <span id="syncProgressPct"></span>
+        </div>
+      </div>
+      <div class="sync-doctor" id="syncDoctor" hidden>
+        <div class="doctor-head">
+          <div>
+            <strong>同步诊断</strong>
+            <span id="doctorSummary">正在检查本机状态…</span>
+          </div>
+          <div class="doctor-actions">
+            <button class="mini-btn" id="btnRemoteCheck" type="button">检查远端</button>
+            <button class="mini-btn" id="btnScanImages" type="button">扫描图片</button>
+          </div>
+        </div>
+        <div class="doctor-grid" id="doctorStats"></div>
+        <ul class="doctor-list" id="doctorList"></ul>
+        <div class="doctor-details" id="doctorDetails"></div>
       </div>
       <p class="tip">合并规则：一天一个文件，按 <code>date</code> 对齐，同一天取后改的那版（<code>updatedAt</code> 较新）；删除会删掉远端那个天文件，仓库历史里仍可找回。提交时会顺带刷新当月的 <code>_index.json</code> 和根 <code>index.json</code>。</p>
     </div>
@@ -199,10 +309,25 @@
         </label>
       </div>
       <div class="btn-row wrap">
+        <button class="btn ghost" id="btnRepairImages">压缩修复历史图片</button>
+        <button class="btn ghost" id="btnClearImageCache">清理已同步图片缓存</button>
         <button class="btn ghost" id="btnReseed">重新导入 TRAINING_LOG.md 解析结果</button>
         <button class="btn danger" id="btnReset">清空全部记录</button>
       </div>
+      <p class="tip" id="imageRepairStatus">历史大图可在本机重新压缩并生成列表缩略图；已同步图片会在下次提交时更新。</p>
       <p class="tip">导出的 Markdown 与仓库里 TRAINING_LOG.md 的写法一致，可以直接贴回仓库继续沿用原来的流程。</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>自动快照</h2><span class="badge">最近 5 份</span></div>
+      <p class="tip" id="snapshotSummary">保存、删除、清空、导入和恢复前会自动保留记录快照。</p>
+      <div id="snapshotList" class="trash-list"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>回收站与删除记录</h2><span class="badge">本机保留</span></div>
+      <p class="tip" id="trashSummary">删除的日期会先保留在本机回收站。</p>
+      <div id="trashList" class="trash-list"></div>
     </div>
 
     <div class="card">
@@ -227,8 +352,21 @@
 </div>
 
 <div id="lightbox" class="lightbox" hidden>
-  <img id="lightboxImg" alt="训练截图大图" />
-  <span class="lightbox-hint">点击任意位置关闭</span>
+  <div class="lb-bar">
+    <button type="button" id="lbZoomOut" aria-label="缩小">−</button>
+    <span id="lbScale">100%</span>
+    <button type="button" id="lbZoomIn" aria-label="放大">＋</button>
+    <button type="button" id="lbReset">复位</button>
+    <button type="button" id="lbClose" aria-label="关闭">×</button>
+  </div>
+  <div id="lbViewport" class="lb-viewport">
+    <img id="lightboxImg" alt="训练截图大图" draggable="false" />
+  </div>
+  <span class="lightbox-hint">长图可上下拖动；双击查看原图精度，双指或滚轮缩放；点空白关闭</span>
+</div>
+<div id="undoBar" class="undo-bar" hidden>
+  <span id="undoMessage"></span>
+  <button type="button" class="mini-btn primary" id="undoBtn">撤销</button>
 </div>
 <div id="toast"></div>
 

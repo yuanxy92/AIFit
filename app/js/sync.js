@@ -32,6 +32,18 @@
     return btoa(bin);
   }
 
+  async function mapPool(items, limit, worker) {
+    let cursor = 0;
+    const runners = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+      while (cursor < items.length) {
+        const index = cursor;
+        cursor += 1;
+        await worker(items[index], index);
+      }
+    });
+    await Promise.all(runners);
+  }
+
   function base64ToBytes(b64) {
     const bin = atob(String(b64 || '').replace(/\s/g, ''));
     const bytes = new Uint8Array(bin.length);
@@ -244,6 +256,14 @@
     return `/repos/${k.owner}/${k.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(k.branch)}`;
   }
 
+  function branchApiPath(branch) {
+    return String(branch || 'main').split('/').map(encodeURIComponent).join('/');
+  }
+
+  function refApiPath(branch) {
+    return `git/refs/heads/${branchApiPath(branch)}`;
+  }
+
   /* 一次拿到整棵 Git tree，按天文件和索引文件共用，避免重复请求 */
   Sync.tree = async function (cfg) {
     const k = cfgOf(cfg);
@@ -274,6 +294,20 @@
     return Sync.dayMap(await Sync.tree(cfg), base);
   };
 
+  Sync.branchHead = async function (cfg) {
+    const k = cfgOf(cfg);
+    try {
+      const { data } = await call(cfg, 'GET', `/repos/${k.owner}/${k.repo}/branches/${branchApiPath(k.branch)}`);
+      const commitSha = data && data.commit && (data.commit.id || data.commit.sha);
+      const treeSha = data && data.commit && data.commit.commit && data.commit.commit.tree && data.commit.commit.tree.sha;
+      if (!commitSha || !treeSha) return null;
+      return { commitSha, treeSha };
+    } catch (e) {
+      if (e.status === 404) return null;
+      throw e;
+    }
+  };
+
   Sync.dayGet = async function (cfg, path) {
     try {
       const { data } = await call(cfg, 'GET', repoPath(cfg, path));
@@ -282,6 +316,84 @@
       if (e.status === 404) return null;
       throw e;
     }
+  };
+
+  function normalizeBlobRef(ref) {
+    if (typeof ref === 'string') return { path: ref, sha: null };
+    if (ref && ref.path) return { path: ref.path, sha: ref.sha || null };
+    return null;
+  }
+
+  /* 批量读取小 JSON：GraphQL 一次取多个 Blob；失败时回退到有限并发 REST。 */
+  Sync.dayGetMany = async function (cfg, refs, options = {}) {
+    const k = cfgOf(cfg);
+    const items = (refs || []).map(normalizeBlobRef).filter(Boolean);
+    const result = new Array(items.length).fill(null);
+    if (!items.length) return result;
+
+    const chunkSize = Math.max(1, options.chunkSize || 20);
+    const concurrency = Math.max(1, options.concurrency || 6);
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+    let settled = 0;
+    const markSettled = () => {
+      settled += 1;
+      if (onProgress) onProgress(settled, items.length);
+    };
+
+    const fetchRestIndexes = async (indexes) => {
+      await mapPool(indexes, concurrency, async (index) => {
+        result[index] = await Sync.dayGet(cfg, items[index].path);
+        markSettled();
+      });
+    };
+
+    const missing = [];
+    let graphqlAvailable = true;
+
+    for (let start = 0; start < items.length && graphqlAvailable; start += chunkSize) {
+      const chunkIndexes = [];
+      for (let i = start; i < Math.min(start + chunkSize, items.length); i += 1) chunkIndexes.push(i);
+
+      const selection = chunkIndexes.map((itemIndex, offset) => {
+        const item = items[itemIndex];
+        const expression = item.sha || `${k.branch}:${item.path}`;
+        return `f${offset}: object(expression:${JSON.stringify(expression)}) { oid ... on Blob { text } }`;
+      }).join('\n');
+      const query = `query($owner:String!,$repo:String!) {
+        repository(owner:$owner,name:$repo) { ${selection} }
+      }`;
+
+      try {
+        const { data } = await call(cfg, 'POST', '/graphql', {
+          query,
+          variables: { owner: k.owner, repo: k.repo },
+        });
+        if (!data || data.errors || !data.data || !data.data.repository) {
+          throw new Error((data && data.errors && data.errors[0] && data.errors[0].message) || 'GraphQL 批量读取失败');
+        }
+
+        chunkIndexes.forEach((itemIndex, offset) => {
+          const blob = data.data.repository[`f${offset}`];
+          if (blob && typeof blob.text === 'string') {
+            result[itemIndex] = { sha: blob.oid || items[itemIndex].sha || null, text: blob.text };
+            markSettled();
+          } else {
+            missing.push(itemIndex);
+          }
+        });
+      } catch (e) {
+        graphqlAvailable = false;
+        const pending = [];
+        for (let i = 0; i < items.length; i += 1) {
+          if (result[i] === null) pending.push(i);
+        }
+        missing.length = 0;
+        await fetchRestIndexes(pending);
+      }
+    }
+
+    if (graphqlAvailable && missing.length) await fetchRestIndexes(missing);
+    return result;
   };
 
   Sync.dayPut = async function (cfg, path, text, sha, message) {
@@ -307,6 +419,89 @@
     return Sync.dayPut(cfg, path, text, cur && cur.sha, message);
   };
 
+  /* ---------- Git Data：把多个文件合并成一个 commit ---------- */
+  Sync.blobCreate = async function (cfg, contentBase64) {
+    const k = cfgOf(cfg);
+    const { data } = await call(cfg, 'POST', `/repos/${k.owner}/${k.repo}/git/blobs`, {
+      content: contentBase64,
+      encoding: 'base64',
+    });
+    return { sha: data.sha };
+  };
+
+  Sync.treeCreate = async function (cfg, baseTreeSha, entries) {
+    const k = cfgOf(cfg);
+    const body = { tree: entries };
+    if (baseTreeSha) body.base_tree = baseTreeSha;
+    const { data } = await call(cfg, 'POST', `/repos/${k.owner}/${k.repo}/git/trees`, body);
+    return { sha: data.sha, entries: data.tree || [] };
+  };
+
+  Sync.commitCreate = async function (cfg, message, treeSha, parentShas) {
+    const k = cfgOf(cfg);
+    const { data } = await call(cfg, 'POST', `/repos/${k.owner}/${k.repo}/git/commits`, {
+      message,
+      tree: treeSha,
+      parents: parentShas || [],
+    });
+    return { sha: data.sha };
+  };
+
+  Sync.refCreate = async function (cfg, commitSha) {
+    const k = cfgOf(cfg);
+    const { data } = await call(cfg, 'POST', `/repos/${k.owner}/${k.repo}/git/refs`, {
+      ref: `refs/heads/${k.branch}`,
+      sha: commitSha,
+    });
+    return { sha: data.object && data.object.sha };
+  };
+
+  Sync.refUpdate = async function (cfg, commitSha) {
+    const k = cfgOf(cfg);
+    try {
+      const { data } = await call(cfg, 'PATCH', `/repos/${k.owner}/${k.repo}/${refApiPath(k.branch)}`, {
+        sha: commitSha,
+        force: false,
+      });
+      return { sha: data.object && data.object.sha };
+    } catch (e) {
+      if ([409, 422].includes(e.status)) e.conflict = true;
+      throw e;
+    }
+  };
+
+  /* entries: {path, content?|sha?|null, mode?, type?}；sha=null 表示删除文件。 */
+  Sync.commitTree = async function (cfg, options) {
+    const k = cfgOf(cfg);
+    const entries = (options.entries || []).map((item) => {
+      const entry = {
+        path: item.path,
+        mode: item.mode || '100644',
+        type: item.type || 'blob',
+      };
+      if (item.content !== undefined) entry.content = item.content;
+      else if (item.sha === null) entry.sha = null;
+      else entry.sha = item.sha;
+      return entry;
+    });
+    if (!entries.length) return { skipped: true, commitSha: null, treeSha: null };
+
+    const tree = await Sync.treeCreate(cfg, options.baseTreeSha, entries);
+    const commit = await Sync.commitCreate(
+      cfg,
+      options.message || 'chore(training): 批量同步训练记录',
+      tree.sha,
+      options.parentSha ? [options.parentSha] : []
+    );
+    if (options.parentSha) await Sync.refUpdate(cfg, commit.sha);
+    else await Sync.refCreate(cfg, commit.sha);
+    const blobShas = {};
+    (tree.entries || []).forEach((entry) => {
+      if (entry && entry.path && entry.sha) blobShas[entry.path] = entry.sha;
+    });
+    return { skipped: false, commitSha: commit.sha, treeSha: tree.sha, blobShas };
+  };
+
   /* ---------- 截图二进制 ---------- */
   Sync.imagePath = function (base, date, fileKey, ext) {
     const ym = String(date || '').match(/^(\d{4})-(\d{2})/);
@@ -318,16 +513,52 @@
     return `${Sync.dayBase({ path: base })}/images/${y}/${m}/${safeKey}.${safeExt}`;
   };
 
+  function encodeRepoPath(path) {
+    return String(path || '').split('/').map(encodeURIComponent).join('/');
+  }
+
   Sync.imageGet = async function (cfg, path) {
     const k = cfgOf(cfg);
-    const apiPath = `/repos/${k.owner}/${k.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(k.branch)}`;
+    const apiPath = `/repos/${k.owner}/${k.repo}/contents/${encodeRepoPath(path)}?ref=${encodeURIComponent(k.branch)}`;
     const { data } = await call(cfg, 'GET', apiPath);
-    if (!data.content) throw new Error('截图内容为空');
-    const bytes = base64ToBytes(data.content);
+
+    let bytes = null;
+    let sha = data.sha || null;
+    let size = data.size || 0;
+    const contentType = data.content_type || 'image/jpeg';
+
+    if (data.content) {
+      bytes = base64ToBytes(data.content);
+    } else if (sha) {
+      // Contents API 对超过 1 MiB 的文件只返回元数据；Git Blobs API 可返回更大的 base64 内容。
+      const blobResult = await call(
+        cfg,
+        'GET',
+        `/repos/${k.owner}/${k.repo}/git/blobs/${encodeURIComponent(sha)}`
+      );
+      const blobData = blobResult.data || {};
+      if (!blobData.content) throw new Error('截图内容为空');
+      bytes = base64ToBytes(blobData.content);
+      sha = blobData.sha || sha;
+      size = blobData.size || size || bytes.length;
+    } else if (data.download_url) {
+      const headers = {};
+      if (k.token && (!k.useProxy || !Sync.proxyBase)) {
+        headers.Authorization = `Bearer ${k.token}`;
+      }
+      const res = await fetch(data.download_url, { headers });
+      if (!res.ok) throw new Error(`截图下载失败（HTTP ${res.status}）`);
+      bytes = new Uint8Array(await res.arrayBuffer());
+      size = bytes.length;
+    } else {
+      throw new Error('截图内容为空');
+    }
+
+    if (!bytes || !bytes.length) throw new Error('截图内容为空');
     return {
-      blob: new Blob([bytes], { type: data.content_type || 'image/jpeg' }),
-      sha: data.sha || null,
-      size: data.size || bytes.length,
+      blob: new Blob([bytes], { type: contentType }),
+      sha,
+      size: size || bytes.length,
     };
   };
 
