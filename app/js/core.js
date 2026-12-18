@@ -137,6 +137,223 @@
     return null;
   };
 
+  CF.CARDIO_NUMBER_KEYS = [
+    'distanceKm', 'sec', 'paceSec', 'bestPaceSec',
+    'hrAvg', 'hrMax', 'hrMin', 'cadenceSpm',
+    'elevationGainM', 'powerAvgW', 'kcal',
+  ];
+
+  CF.normalizeCardioMetric = function (m = {}) {
+    const label = String(m.label || m.name || '').trim().slice(0, 40);
+    const value = Number(m.value);
+    if (!label || !Number.isFinite(value)) return null;
+    return {
+      label,
+      value,
+      unit: String(m.unit || '').trim().slice(0, 16),
+    };
+  };
+
+  CF.normalizeCardioMetrics = function (metrics) {
+    if (!Array.isArray(metrics)) return [];
+    const seen = new Set();
+    return metrics.map(CF.normalizeCardioMetric).filter(Boolean).filter((m) => {
+      const key = `${m.label}|${m.unit}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 24);
+  };
+
+  CF.mergeCardioMetrics = function (a = [], b = []) {
+    const out = CF.normalizeCardioMetrics(a);
+    const seen = new Set(out.map((m) => `${m.label}|${m.unit}`));
+    CF.normalizeCardioMetrics(b).forEach((m) => {
+      const key = `${m.label}|${m.unit}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(m);
+      }
+    });
+    return out;
+  };
+
+  CF.normalizeCardioSplit = function (s = {}) {
+    if (!s || typeof s !== 'object') return null;
+    const num = (v) => {
+      if (v == null || v === '') return null;
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 ? n : null;
+    };
+    const out = {};
+    const label = String(s.label || s.name || '').trim().slice(0, 24);
+    if (label) out.label = label;
+    const distanceKm = num(s.distanceKm != null ? s.distanceKm : (s.km != null ? s.km : s.distance));
+    if (distanceKm != null && distanceKm > 0) out.distanceKm = distanceKm;
+    const sec = num(s.sec != null ? s.sec : (s.seconds != null ? s.seconds : s.durationSec));
+    if (sec != null) out.sec = Math.round(sec);
+    let paceSec = num(s.paceSec != null ? s.paceSec : s.pace);
+    if (paceSec == null && out.sec != null && out.distanceKm) paceSec = Math.round(out.sec / out.distanceKm);
+    if (paceSec != null) out.paceSec = Math.round(paceSec);
+    const hrAvg = num(s.hrAvg != null ? s.hrAvg : s.hr);
+    if (hrAvg != null) out.hrAvg = Math.round(hrAvg);
+    const elevation = num(s.elevationGainM != null ? s.elevationGainM : s.elevation);
+    if (elevation != null) out.elevationGainM = elevation;
+    const cadence = num(s.cadenceSpm != null ? s.cadenceSpm : s.cadence);
+    if (cadence != null) out.cadenceSpm = Math.round(cadence);
+    if (out.sec == null && out.paceSec == null && out.distanceKm == null) return null;
+    return out;
+  };
+
+  CF.normalizeCardioSplits = function (splits) {
+    if (!Array.isArray(splits)) return [];
+    return splits.map(CF.normalizeCardioSplit).filter(Boolean).slice(0, 60);
+  };
+
+  CF.mergeCardioInto = function (hit, source) {
+    CF.CARDIO_NUMBER_KEYS.forEach((key) => {
+      if ((hit[key] == null || hit[key] === '') && source[key] != null) hit[key] = source[key];
+    });
+    const metrics = CF.mergeCardioMetrics(hit.extraMetrics, source.extraMetrics);
+    if (metrics.length) hit.extraMetrics = metrics;
+    if (!Array.isArray(hit.splits) || !hit.splits.length) {
+      const splits = CF.normalizeCardioSplits(source.splits);
+      if (splits.length) hit.splits = splits;
+    }
+    if (!hit.note && source.note) hit.note = source.note;
+    return hit;
+  };
+
+  CF.normalizeCardio = function (c = {}) {
+    const out = { kind: c.kind || '其他有氧', note: c.note || '' };
+    CF.CARDIO_NUMBER_KEYS.forEach((key) => {
+      const v = c[key];
+      out[key] = v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
+    });
+    const extraMetrics = CF.normalizeCardioMetrics(c.extraMetrics);
+    if (extraMetrics.length) out.extraMetrics = extraMetrics;
+    const splits = CF.normalizeCardioSplits(c.splits);
+    if (splits.length) out.splits = splits;
+    return out;
+  };
+
+  CF.entryHasStructuredData = function (entry = {}) {
+    if (Number(entry.strengthSec) > 0) return true;
+    if (Object.keys(entry.body || {}).some((key) => Number.isFinite(Number(entry.body[key])))) {
+      return true;
+    }
+    if ((entry.strength || []).some((s) => (
+      String(s.exercise || '').trim()
+      || String(s.note || '').trim()
+      || (s.items || []).some((i) => (
+        Number(i.weight) > 0 || Number(i.reps) > 0 || Number(i.sets) > 0
+      ))
+    ))) return true;
+    return (entry.cardio || []).some((c) => (
+      CF.CARDIO_NUMBER_KEYS.some((key) => Number(c[key]) > 0)
+      || (Array.isArray(c.extraMetrics) && c.extraMetrics.length)
+      || (Array.isArray(c.splits) && c.splits.length)
+    ));
+  };
+
+  CF.entryHasRawSource = function (entry = {}) {
+    if (Array.isArray(entry.rawTexts) && entry.rawTexts.some((n) => String(n || '').trim())) return true;
+    if (typeof entry.rawText === 'string' && entry.rawText.trim()) return true;
+    return Array.isArray(entry.images) && entry.images.length > 0;
+  };
+
+  // 新版本显式暂存的记录以 aiPending 为准；同时兼容旧版本只留下原文/截图、
+  // 尚未形成任何结构化训练数据的记录。
+  CF.inferAIPending = function (entry = {}) {
+    if (entry.aiPending) return true;
+    if (entry.aiProcessedAt) return false;
+    return CF.entryHasRawSource(entry) && !CF.entryHasStructuredData(entry);
+  };
+
+  CF.CARDIO_ENRICH_VERSION = 1;
+
+  CF.isRunningCardio = function (cardio = {}) {
+    return /跑/.test(String(cardio.kind || ''));
+  };
+
+  CF.cardioNeedsEnrichment = function (cardio = {}) {
+    if (!CF.isRunningCardio(cardio)) return false;
+    const extraCount = Array.isArray(cardio.extraMetrics) ? cardio.extraMetrics.length : 0;
+    const missingCoreCount = [
+      cardio.hrMin,
+      cardio.cadenceSpm,
+      cardio.bestPaceSec,
+    ].filter((v) => v == null).length;
+    return extraCount < 3 && missingCoreCount >= 2;
+  };
+
+  CF.entryCanEnrichCardio = function (entry = {}) {
+    if (!entry || entry.deletedAt) return false;
+    if (Number(entry.cardioEnrichVersion || 0) >= CF.CARDIO_ENRICH_VERSION) return false;
+    if (!CF.entryHasRawSource(entry)) return false;
+    return (entry.cardio || []).some(CF.cardioNeedsEnrichment);
+  };
+
+  // 超长截图发给视觉模型前的切分计划。坐标使用原图像素，输出尺寸限制在常见模型边长内。
+  CF.aiImageSlicePlan = function (width, height, options = {}) {
+    const originalWidth = Math.max(1, Math.round(Number(width) || 1));
+    const originalHeight = Math.max(1, Math.round(Number(height) || 1));
+    const maxWidth = options.maxWidth || 2000;
+    const maxSliceHeight = options.maxSliceHeight || 4096;
+    const overlap = options.overlap || 160;
+    const maxSlices = options.maxSlices || 12;
+    const scale = Math.min(
+      1,
+      maxWidth / originalWidth,
+      (maxSliceHeight * maxSlices) / originalHeight,
+    );
+    const viewWidth = Math.max(1, Math.round(originalWidth * scale));
+    const viewHeight = Math.max(1, Math.round(originalHeight * scale));
+
+    if (viewHeight <= maxSliceHeight) {
+      return [{
+        sx: 0, sy: 0, sw: originalWidth, sh: originalHeight,
+        dw: viewWidth, dh: viewHeight, index: 1, count: 1,
+      }];
+    }
+
+    const targetHeight = Math.min(
+      maxSliceHeight,
+      Math.max(2400, Math.ceil(viewHeight / maxSlices)),
+    );
+    const step = Math.max(1, targetHeight - overlap);
+    const rects = [];
+    let y = 0;
+
+    while (y < viewHeight) {
+      let bottom = Math.min(viewHeight, y + targetHeight);
+      // 尾部只剩很窄一条时并入上一段，避免产生无意义碎片。
+      if (bottom < viewHeight && viewHeight - bottom < overlap) bottom = viewHeight;
+
+      const sy = Math.floor(y / scale);
+      const ey = bottom >= viewHeight
+        ? originalHeight
+        : Math.min(originalHeight, Math.ceil(bottom / scale));
+      const sh = Math.max(1, ey - sy);
+      rects.push({
+        sx: 0,
+        sy,
+        sw: originalWidth,
+        sh,
+        dw: viewWidth,
+        dh: Math.max(1, Math.round(sh * scale)),
+        index: rects.length + 1,
+        count: 0,
+      });
+
+      if (bottom >= viewHeight) break;
+      y = bottom - overlap;
+    }
+
+    rects.forEach((rect) => { rect.count = rects.length; });
+    return rects;
+  };
+
   // ---------- 文本解析 ----------
   const NUM = '(\\d+(?:\\.\\d+)?)';
 
@@ -202,24 +419,39 @@
   }
 
   function parseCardioLine(text, kind) {
-    const item = {
-      kind,
-      distanceKm: null, sec: null, paceSec: null,
-      hrAvg: null, hrMax: null, kcal: null, note: '',
-    };
+    const item = CF.normalizeCardio({ kind });
     let m = text.match(new RegExp(`${NUM}\\s*(?:km|公里)`));
     if (m) item.distanceKm = Number(m[1]);
     item.sec = parseDuration(text);
-    m = text.match(/(\d+)\s*['′’]\s*(\d{1,2})\s*(?:"|″|”)?\s*\/?\s*(?:km|公里)?/);
-    if (m) item.paceSec = Number(m[1]) * 60 + Number(m[2]);
+    const paceRe = /(平均配速|最快配速|最佳配速|配速)?\s*(\d{1,2})\s*['′’]\s*(\d{1,2})\s*(?:"|″|”)?/g;
+    let paceMatch;
+    while ((paceMatch = paceRe.exec(text))) {
+      const paceSec = Number(paceMatch[2]) * 60 + Number(paceMatch[3]);
+      if (/最快|最佳/.test(paceMatch[1] || '')) {
+        if (item.bestPaceSec == null) item.bestPaceSec = paceSec;
+      } else if (item.paceSec == null) {
+        item.paceSec = paceSec;
+      }
+    }
     m = text.match(/平均\s*\/?\s*最高?\s*心率\s*(\d{2,3})\s*\/\s*(\d{2,3})/);
     if (m) { item.hrAvg = Number(m[1]); item.hrMax = Number(m[2]); }
     else {
-      m = text.match(/(?:平均)?心率\s*(\d{2,3})/);
+      m = text.match(/平均心率\s*(\d{2,3})/)
+        || text.match(/(?<!最大)(?<!最高)(?<!最低)(?<!最小)(?<!平均)心率\s*(\d{2,3})/);
       if (m) item.hrAvg = Number(m[1]);
-      m = text.match(/最高心率\s*(\d{2,3})/);
+      m = text.match(/(?:最大|最高)心率\s*(\d{2,3})/);
       if (m) item.hrMax = Number(m[1]);
+      m = text.match(/(?:最小|最低)心率\s*(\d{2,3})/);
+      if (m) item.hrMin = Number(m[1]);
     }
+    m = text.match(/平均步频\s*(\d{2,3})/)
+      || text.match(/(?<!最大)(?<!最高)(?<!平均)步频\s*(\d{2,3})(?:\s*(?:步|spm))?/i);
+    if (m) item.cadenceSpm = Number(m[1]);
+    m = text.match(/(?:累计)?爬升\s*(\d+(?:\.\d+)?)\s*(?:m|米)/);
+    if (m) item.elevationGainM = Number(m[1]);
+    m = text.match(/平均功率\s*(\d+(?:\.\d+)?)/i)
+      || text.match(/(?<!最大)(?<!最高)(?<!平均)功率\s*(\d+(?:\.\d+)?)\s*(?:W|瓦)/i);
+    if (m) item.powerAvgW = Number(m[1]);
     m = text.match(new RegExp(`${NUM}\\s*(?:kcal|千卡|大卡)`));
     if (m) item.kcal = Number(m[1]);
     if (!item.paceSec && item.distanceKm && item.sec) {
@@ -263,9 +495,7 @@
         if (item.distanceKm || item.sec) {
           const same = res.cardio.find((c) => c.kind === item.kind);
           if (same) {
-            ['distanceKm', 'sec', 'paceSec', 'hrAvg', 'hrMax', 'kcal'].forEach((k) => {
-              if (same[k] == null && item[k] != null) same[k] = item[k];
-            });
+            CF.mergeCardioInto(same, item);
           } else res.cardio.push(item);
           continue;
         }
@@ -362,6 +592,7 @@
       sessions: 0, strengthSessions: 0, cardioSessions: 0,
       tonnage: 0, sets: 0, reps: 0,
       strengthSec: 0, strengthEstimatedSec: 0, cardioSec: 0, totalSec: 0, cardioKm: 0,
+      kcal: 0, elevationGainM: 0, hrMax: null, hrMin: null, bestPaceSec: null,
       hrWeighted: 0, hrWeight: 0,
       groups: {}, kinds: {}, entries: list,
     };
@@ -384,10 +615,19 @@
         agg.kinds[c.kind].sec += c.sec || 0;
         agg.kinds[c.kind].km += c.distanceKm || 0;
         agg.kinds[c.kind].count += 1;
+        agg.kcal += Number(c.kcal) || 0;
+        agg.elevationGainM += Number(c.elevationGainM) || 0;
+        if (Number(c.hrMax) > 0) agg.hrMax = agg.hrMax == null ? c.hrMax : Math.max(agg.hrMax, c.hrMax);
+        if (Number(c.hrMin) > 0) agg.hrMin = agg.hrMin == null ? c.hrMin : Math.min(agg.hrMin, c.hrMin);
+        if (Number(c.bestPaceSec) > 0) {
+          agg.bestPaceSec = agg.bestPaceSec == null ? c.bestPaceSec : Math.min(agg.bestPaceSec, c.bestPaceSec);
+        }
         if (c.hrAvg && c.sec) { agg.hrWeighted += c.hrAvg * c.sec; agg.hrWeight += c.sec; }
       });
     });
     agg.avgHR = agg.hrWeight ? Math.round(agg.hrWeighted / agg.hrWeight) : null;
+    agg.kcal = Math.round(agg.kcal);
+    agg.elevationGainM = Math.round(agg.elevationGainM);
     agg.weeks = agg.days / 7;
     agg.sessionsPerWeek = round(agg.sessions / agg.weeks, 2);
     return agg;
@@ -422,16 +662,45 @@
     entries.forEach((e) => {
       const s = (e.strength || []).find((x) => x.exercise === exercise);
       if (!s) return;
-      let best = { e1rm: 0, weight: 0, reps: 0, sets: 0, tonnage: 0, repsTotal: 0 };
+      let bestE1 = 0;
+      let e1BestSet = null;
+      let topSet = null;
+      let tonnage = 0;
+      let repsTotal = 0;
       const bw = CF.bodyWeightAt(entries, e.date);
       s.items.forEach((it) => {
-        const load = selfLoad ? ((bw || 0) + (it.weight || 0)) : (it.weight || 0);
-        const e1 = CF.e1rm(load, it.reps);
-        if (e1 > best.e1rm) best = { e1rm: e1, weight: it.weight, reps: it.reps, sets: it.sets, tonnage: best.tonnage, repsTotal: best.repsTotal };
-        best.tonnage += (it.weight || 0) * (it.sets || 0) * (it.reps || 0);
-        best.repsTotal += (it.sets || 0) * (it.reps || 0);
+        const weight = Number(it.weight) || 0;
+        const reps = Number(it.reps) || 0;
+        const sets = Number(it.sets) || 0;
+        const setCount = sets || 1;
+        const load = selfLoad ? ((bw || 0) + weight) : weight;
+        const e1 = CF.e1rm(load, reps);
+        if (e1 > bestE1) {
+          bestE1 = e1;
+          e1BestSet = { weight, reps, sets };
+        }
+        const topVolume = reps * setCount;
+        if (!topSet
+          || weight > topSet.weight
+          || (weight === topSet.weight && topVolume > topSet.reps * (topSet.sets || 1))) {
+          topSet = { weight, reps, sets };
+        }
+        tonnage += weight * sets * reps;
+        repsTotal += sets * reps;
       });
-      pts.push({ date: e.date, ...best });
+      pts.push({
+        date: e.date,
+        id: e.id || null,
+        e1rm: bestE1,
+        weight: e1BestSet?.weight || 0,
+        reps: e1BestSet?.reps || 0,
+        sets: e1BestSet?.sets || 0,
+        topWeight: topSet?.weight || 0,
+        topReps: topSet?.reps || 0,
+        topSets: topSet?.sets || 0,
+        tonnage,
+        repsTotal,
+      });
     });
     return pts.sort((a, b) => (a.date < b.date ? -1 : 1));
   };
@@ -445,13 +714,129 @@
     return Object.values(map).sort((a, b) => b.sessions - a.sessions);
   };
 
+  /* 记录搜索：匹配动作、有氧、备注、原始描述与日期；关键词按空格拆分后需全部命中 */
+  CF.filterEntries = function (entries, filter = {}) {
+    const tokens = String(filter.query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const from = String(filter.from || '').trim();
+    const to = String(filter.to || '').trim();
+    const type = String(filter.type || 'all');
+    return (entries || []).filter((e) => {
+      if (!e) return false;
+      if (from && e.date < from) return false;
+      if (to && e.date > to) return false;
+      if (type === 'strength' && !(e.strength || []).length) return false;
+      if (type === 'cardio' && !(e.cardio || []).length) return false;
+      if (type === 'body' && !Object.keys(e.body || {}).length) return false;
+      if (type === 'image' && !(e.images || []).length) return false;
+      if (!tokens.length) return true;
+      const parts = [e.date || '', e.title || ''];
+      (e.strength || []).forEach((s) => {
+        parts.push(s.exercise || '', s.note || '');
+        (s.items || []).forEach((it) => parts.push(
+          it.note || '',
+          it.weight ? String(it.weight) : '',
+          it.reps ? String(it.reps) : '',
+          it.sets ? String(it.sets) : ''
+        ));
+      });
+      (e.cardio || []).forEach((c) => {
+        parts.push(
+          c.kind || '',
+          c.note || '',
+          c.distanceKm ? String(c.distanceKm) : '',
+          c.hrAvg ? String(c.hrAvg) : ''
+        );
+        (c.splits || []).forEach((sp) => parts.push(sp.label || ''));
+        (c.extraMetrics || []).forEach((m) => parts.push(m.label || '', m.value == null ? '' : String(m.value)));
+      });
+      (e.notes || []).forEach((n) => parts.push(n));
+      (e.rawTexts || []).forEach((n) => parts.push(n));
+      const hay = parts.join(' ').toLowerCase();
+      return tokens.every((t) => hay.includes(t));
+    });
+  };
+
+  /* 记录某个动作时的上下文：当前日期之前的最近一次，以及不含当前编辑记录的历史最佳 */
+  CF.exerciseLastPerformance = function (entries, exercise, options = {}) {
+    const raw = String(exercise || '').trim();
+    if (!raw) return null;
+    const canonical = (CF.detectExercise(raw) || {}).n || raw;
+    const excludeId = options.excludeId || '';
+    const beforeDate = options.beforeDate || '';
+    const canonicalOf = (name) => (CF.detectExercise(name) || {}).n || String(name || '').trim();
+    const pool = (entries || [])
+      .filter((e) => e && e.id !== excludeId)
+      .map((e) => ({
+        ...e,
+        strength: (e.strength || []).map((s) => (
+          canonicalOf(s.exercise) === canonical ? { ...s, exercise: canonical } : s
+        )),
+      }));
+    const allSeries = CF.exerciseSeries(pool, canonical);
+    if (!allSeries.length) return null;
+    const prior = beforeDate ? allSeries.filter((p) => p.date < beforeDate) : allSeries;
+    const lastPoint = prior.length ? prior[prior.length - 1] : null;
+    let last = null;
+    if (lastPoint) {
+      const entry = pool.find((e) => e.date === lastPoint.date
+        && (e.strength || []).some((s) => s.exercise === canonical));
+      const group = (entry?.strength || []).find((s) => s.exercise === canonical);
+      last = {
+        date: lastPoint.date,
+        items: (group?.items || []).map((it) => ({
+          weight: Number(it.weight) || 0,
+          reps: Number(it.reps) || 0,
+          sets: Number(it.sets) || 0,
+        })),
+        topWeight: lastPoint.topWeight,
+        topReps: lastPoint.topReps,
+        topSets: lastPoint.topSets,
+        repsTotal: lastPoint.repsTotal,
+        e1rm: lastPoint.e1rm,
+      };
+    }
+    const bestPoint = allSeries.reduce((best, p) => {
+      if (!best) return p;
+      if ((p.e1rm || 0) > (best.e1rm || 0)) return p;
+      if ((p.e1rm || 0) === (best.e1rm || 0) && (p.repsTotal || 0) > (best.repsTotal || 0)) return p;
+      return best;
+    }, null);
+    const best = bestPoint ? {
+      date: bestPoint.date,
+      weight: bestPoint.weight || 0,
+      reps: bestPoint.reps || 0,
+      sets: bestPoint.sets || 0,
+      topWeight: bestPoint.topWeight || 0,
+      topReps: bestPoint.topReps || 0,
+      topSets: bestPoint.topSets || 0,
+      repsTotal: bestPoint.repsTotal || 0,
+      e1rm: bestPoint.e1rm || 0,
+    } : null;
+    return { exercise: canonical, last, best };
+  };
+
   /* PR 列表 */
   CF.prList = function (entries, daysBack) {
     const from = daysBack ? addDays(todayISO(), -daysBack) : null;
     return CF.allExercises(entries).map((item) => {
       const series = CF.exerciseSeries(entries, item.exercise);
-      const weighted = series.filter((p) => p.weight > 0);
+      const weighted = series.filter((p) => (p.topWeight || p.weight) > 0);
       const best = (weighted.length ? weighted : series).reduce((a, b) => (b.e1rm > a.e1rm || (!a.e1rm && b.repsTotal > (a.repsTotal || 0)) ? b : a), {});
+      const topWeightBest = weighted.reduce((acc, p) => {
+        const candidate = {
+          weight: p.topWeight || 0,
+          reps: p.topReps || 0,
+          sets: p.topSets || 0,
+          date: p.date,
+        };
+        if (!acc.date
+          || candidate.weight > acc.weight
+          || (candidate.weight === acc.weight
+            && candidate.reps * (candidate.sets || 1) > acc.reps * (acc.sets || 1))) {
+          return candidate;
+        }
+        return acc;
+      }, {});
       const recent = series.filter((p) => !from || p.date >= from);
       const prev = series.slice(0, -1);
       let delta = null;
@@ -462,7 +847,11 @@
       }
       return {
         exercise: item.exercise, group: item.group, sessions: item.sessions,
-        bestWeight: best.weight || 0, bestReps: best.reps || 0,
+        bestWeight: best.weight || 0, bestReps: best.reps || 0, bestSets: best.sets || 0,
+        topWeight: topWeightBest.weight || 0,
+        topReps: topWeightBest.reps || 0,
+        topSets: topWeightBest.sets || 0,
+        topDate: topWeightBest.date || null,
         e1rm: round(best.e1rm || 0, 1), bestDate: best.date || null,
         last: series.length ? series[series.length - 1] : null, delta,
       };
@@ -477,7 +866,12 @@
     entries.forEach((e) => (e.cardio || []).forEach((c) => {
       if (filter && !filter.includes(c.kind)) return;
       if (!c.distanceKm || !c.sec) return;
-      pts.push({ date: e.date, kind: c.kind, km: c.distanceKm, sec: c.sec, pace: c.sec / c.distanceKm, hr: c.hrAvg, kcal: c.kcal });
+      pts.push({
+        date: e.date, kind: c.kind, km: c.distanceKm, sec: c.sec, pace: c.sec / c.distanceKm,
+        hr: c.hrAvg, hrMax: c.hrMax || null, hrMin: c.hrMin || null,
+        cadenceSpm: c.cadenceSpm || null, elevationGainM: c.elevationGainM || null,
+        powerAvgW: c.powerAvgW || null, bestPaceSec: c.bestPaceSec || null, kcal: c.kcal || null,
+      });
     }));
     return pts.sort((a, b) => (a.date < b.date ? -1 : 1));
   };
@@ -666,8 +1060,16 @@
           if (c.distanceKm) seg.push(`${c.distanceKm} km`);
           if (c.sec) seg.push(fmtDurCn(c.sec));
           if (c.paceSec) seg.push(`平均配速 ${fmtPace(c.paceSec)}`);
+          if (c.bestPaceSec) seg.push(`最佳配速 ${fmtPace(c.bestPaceSec)}`);
           if (c.hrAvg) seg.push(`平均心率 ${c.hrAvg} bpm`);
           if (c.hrMax) seg.push(`最高心率 ${c.hrMax} bpm`);
+          if (c.hrMin) seg.push(`最低心率 ${c.hrMin} bpm`);
+          if (c.cadenceSpm) seg.push(`步频 ${c.cadenceSpm} spm`);
+          if (c.elevationGainM) seg.push(`累计爬升 ${c.elevationGainM} m`);
+          if (c.powerAvgW) seg.push(`平均功率 ${c.powerAvgW} W`);
+          (c.extraMetrics || []).forEach((m) => {
+            if (m && m.label && m.value != null) seg.push(`${m.label} ${m.value}${m.unit ? ` ${m.unit}` : ''}`);
+          });
           if (c.kcal) seg.push(`${Math.round(c.kcal)} kcal`);
           lines.push(`- ${c.kind}：${seg.join('，')}。`);
         });
@@ -686,10 +1088,82 @@
         e.notes
           .filter((n) => !/^\[.*\]\(images\//.test(n) && !/^\[.*\]\(data\//.test(n))
           .forEach((n) => lines.push(`- ${n}`));
-        lines.push('');
       }
+      if (Array.isArray(e.rawTexts)) {
+        e.rawTexts.slice(-1).forEach((n) => lines.push(`- 原始描述：${n}`));
+      }
+      if ((e.notes && e.notes.length) || (e.rawTexts && e.rawTexts.length)) lines.push('');
     });
     return lines.join('\n');
+  };
+
+  CF.trainingEntryBrief = function (e) {
+    const dayStats = CF.entryStats(e);
+    return {
+      日期: e.date,
+      力量分钟: dayStats.strengthSec ? Math.round(dayStats.strengthSec / 60) : null,
+      力量时长为截图估算: dayStats.strengthSecEstimated || undefined,
+      力量: (e.strength || []).map((s) => ({
+        动作: s.exercise,
+        组次: (s.items || []).map((i) => (i.weight ? `${i.weight}kg×${i.reps}×${i.sets}` : `${i.reps}×${i.sets}`)),
+      })),
+      有氧: (e.cardio || []).map((c) => ({
+        项目: c.kind,
+        距离km: c.distanceKm || null,
+        时长秒: c.sec || null,
+        平均心率: c.hrAvg || null,
+        最大心率: c.hrMax || null,
+        最小心率: c.hrMin || null,
+        平均配速秒每km: c.paceSec || null,
+        最快配速秒每km: c.bestPaceSec || null,
+        步频spm: c.cadenceSpm || null,
+        爬升m: c.elevationGainM || null,
+        功率W: c.powerAvgW || null,
+        热量kcal: c.kcal || null,
+        扩展指标: Array.isArray(c.extraMetrics) ? c.extraMetrics : undefined,
+        分段: Array.isArray(c.splits) && c.splits.length ? c.splits : undefined,
+      })),
+      身体: e.body && Object.keys(e.body).length ? e.body : undefined,
+      备注: (e.notes || []).filter((n) => !/^\[.*\]\((?:images|data)\//.test(n)).slice(0, 4),
+      原始描述: Array.isArray(e.rawTexts) && e.rawTexts.length ? e.rawTexts.slice(-2) : undefined,
+      待AI整理: e.aiPending || undefined,
+      图片数: (e.images || []).length || undefined,
+    };
+  };
+
+  CF.statsBrief = function (agg, prevAgg, range) {
+    if (!agg) return null;
+    const pct = (cur, prev) => (prev ? Math.round(((cur - prev) / prev) * 100) : null);
+    return {
+      区间: range ? `${range.from} ~ ${range.to}` : `${agg.from} ~ ${agg.to}`,
+      天数: agg.days,
+      训练次数: agg.sessions,
+      力量训练天数: agg.strengthSessions,
+      有氧训练天数: agg.cardioSessions,
+      周均次数: agg.sessionsPerWeek,
+      总分钟: Math.round(agg.totalSec / 60),
+      力量分钟: Math.round(agg.strengthSec / 60),
+      有氧分钟: Math.round(agg.cardioSec / 60),
+      力量容量kg: Math.round(agg.tonnage),
+      力量组数: agg.sets,
+      力量总次数: agg.reps,
+      有氧距离km: round(agg.cardioKm, 1),
+      平均心率: agg.avgHR,
+      最大心率: agg.hrMax,
+      最小心率: agg.hrMin,
+      热量kcal: agg.kcal || null,
+      累计爬升m: agg.elevationGainM || null,
+      最快配速秒每km: agg.bestPaceSec || null,
+      有氧项目: Object.fromEntries(Object.entries(agg.kinds || {}).map(([k, v]) => [k, {
+        次数: v.count, 分钟: Math.round(v.sec / 60), 距离km: round(v.km, 1),
+      }])),
+      对比上一周期: prevAgg ? {
+        训练次数变化: agg.sessions - prevAgg.sessions,
+        容量变化百分比: pct(agg.tonnage, prevAgg.tonnage),
+        有氧分钟变化百分比: pct(agg.cardioSec, prevAgg.cardioSec),
+        有氧距离变化百分比: pct(agg.cardioKm, prevAgg.cardioKm),
+      } : undefined,
+    };
   };
 
   /* 给 AI 的紧凑摘要 */
@@ -702,18 +1176,7 @@
     const weeks = CF.weeklySeries(entries, Math.ceil(days / 7) + 3, today);
     const prs = CF.prList(entries).slice(0, 12);
     const body = CF.bodySeries(entries).slice(-8);
-    const formatEntry = (e) => {
-      const dayStats = CF.entryStats(e);
-      return {
-        日期: e.date,
-        力量分钟: dayStats.strengthSec ? Math.round(dayStats.strengthSec / 60) : null,
-        力量时长为截图估算: dayStats.strengthSecEstimated || undefined,
-        力量: (e.strength || []).map((s) => `${s.exercise} ${s.items.map((i) => (i.weight ? `${i.weight}kg×${i.reps}×${i.sets}` : `${i.reps}×${i.sets}`)).join('/')}`),
-        有氧: (e.cardio || []).map((c) => `${c.kind} ${c.distanceKm ? c.distanceKm + 'km ' : ''}${c.sec ? Math.round(c.sec / 60) + 'min' : ''}${c.hrAvg ? ' HR' + c.hrAvg : ''}`),
-        身体: e.body,
-        备注: (e.notes || []).slice(0, 2),
-      };
-    };
+    const formatEntry = CF.trainingEntryBrief;
     const recent = [...entries].filter((e) => e.date >= addDays(today, -13)).sort((a, b) => (a.date < b.date ? -1 : 1));
 
     const q = String(query || '').trim();
@@ -910,7 +1373,7 @@
 
     const dirtyDays = Number(local.dirtyDays) || 0;
     if (dirtyDays > 0) {
-      add('dirty', '本机待核对', `${dirtyDays} 天缺少最新同步指纹或内容有变化；下次提交前会先合并远端。`, 'warning');
+      add('dirty', '本机待同步', `${dirtyDays} 天尚未首次提交，或在最近同步后有修改；下次提交前会先合并远端。`, 'warning');
     } else if (Number(local.days) > 0) {
       add('dirty', '本机记录', `${local.days} 天记录的本机指纹与上次同步状态一致。`, 'ok');
     }
@@ -922,9 +1385,9 @@
     const remoteImages = Number(images.withPath) || 0;
     const imageBits = [];
     if (remoteImages) imageBits.push(`${remoteImages} 张已有远端路径`);
-    if (images.uncachedRemote) imageBits.push(`${images.uncachedRemote} 张未缓存到本机`);
+    if (images.uncachedRemote) imageBits.push(`${images.uncachedRemote} 张本机没有原图，可从 GitHub 下载`);
     if (legacyImages) imageBits.push(`${legacyImages} 张使用旧 images/ 路径，可按需从远端读取`);
-    if (images.localBytes) imageBits.push(`本机缓存约 ${CF.formatBytes(images.localBytes)}`);
+    if (images.localBytes) imageBits.push(`当前设备图片约占用 ${CF.formatBytes(images.localBytes)}`);
 
     if (missingImages > 0) {
       const missingNames = Array.isArray(images.missingItems)
@@ -967,7 +1430,7 @@
           : '同步配置和本机状态正常',
       stats: [
         { label: '记录天数', value: Number(local.days) || 0 },
-        { label: '待核对', value: dirtyDays },
+        { label: '待同步', value: dirtyDays },
         { label: '图片引用', value: imageRefs },
         { label: '待传图片', value: pendingImages },
       ],
@@ -1056,19 +1519,34 @@
         target.cardio.push(JSON.parse(JSON.stringify(c)));
         return;
       }
-      ['distanceKm', 'sec', 'paceSec', 'hrAvg', 'hrMax', 'kcal'].forEach((k) => {
-        if (hit[k] == null && c[k] != null) hit[k] = c[k];
-      });
+      CF.mergeCardioInto(hit, c);
       if (c.note && !String(hit.note || '').includes(c.note)) {
         hit.note = [hit.note, c.note].filter(Boolean).join('；');
       }
     });
     target.notes = [...new Set([...target.notes, ...(add.notes || [])])].slice(0, 12);
+    target.rawTexts = [...new Set([
+      ...(Array.isArray(target.rawTexts) ? target.rawTexts : []),
+      ...(Array.isArray(add.rawTexts) ? add.rawTexts : []),
+    ])].slice(-12);
     const imageKeys = new Set(target.images.map((x) => (typeof x === 'string' ? x : (x.id || x.path || x.name))));
     (add.images || []).forEach((img) => {
       const key = typeof img === 'string' ? img : (img.id || img.path || img.name);
       if (!imageKeys.has(key)) target.images.push(img);
     });
+    target.aiProcessedAt = [target.aiProcessedAt, add.aiProcessedAt]
+      .filter(Boolean)
+      .sort()
+      .pop() || '';
+    target.aiPending = !target.aiProcessedAt && (
+      !!target.aiPending
+      || !!add.aiPending
+      || CF.inferAIPending(target)
+    );
+    target.cardioEnrichVersion = Math.max(
+      Number(target.cardioEnrichVersion || 0),
+      Number(add.cardioEnrichVersion || 0),
+    );
     target.editedAt = new Date().toISOString();
     return target;
   };
@@ -1202,7 +1680,20 @@
         sets: (s.items || []).map((i) => (i.weight ? `${i.weight}kg×${i.reps}×${i.sets}` : `${i.reps}×${i.sets}`)),
       })),
       cardio: (e.cardio || []).map((c) => ({
-        kind: c.kind, distanceKm: c.distanceKm, minutes: c.sec ? Math.round(c.sec / 60) : null, hrAvg: c.hrAvg,
+        kind: c.kind,
+        distanceKm: c.distanceKm,
+        minutes: c.sec ? Math.round(c.sec / 60) : null,
+        paceSec: c.paceSec,
+        bestPaceSec: c.bestPaceSec,
+        hrAvg: c.hrAvg,
+        hrMax: c.hrMax,
+        hrMin: c.hrMin,
+        cadenceSpm: c.cadenceSpm,
+        elevationGainM: c.elevationGainM,
+        powerAvgW: c.powerAvgW,
+        kcal: c.kcal,
+        extraMetrics: c.extraMetrics || [],
+        splits: Array.isArray(c.splits) && c.splits.length ? c.splits : undefined,
       })),
       body: e.body || {},
       notes: (e.notes || []).slice(0, 2),
@@ -1361,6 +1852,38 @@
       plateaus: plateaus.slice(0, 5),
       body: bodyDelta,
       tips,
+    };
+  };
+
+  CF.adviceMetrics = function (entries, settings = {}) {
+    const today = todayISO();
+    const analysis = CF.analyzeTraining(entries, settings, 28);
+    const last7 = CF.rangeStats(entries, addDays(today, -6), today);
+    const previous7 = CF.rangeStats(entries, addDays(today, -13), addDays(today, -7));
+    const base28 = CF.rangeStats(entries, addDays(today, -34), addDays(today, -7));
+    const loadIndex = (s) => (s.totalSec / 60) + (s.tonnage / 1000) + (s.cardioKm * 2);
+    const acuteLoad = round(loadIndex(last7), 1);
+    const chronicLoad = round(loadIndex(base28) / 4, 1);
+    const baselineReliable = base28.sessions >= 4 && chronicLoad >= 20;
+    const loadRatio = chronicLoad > 0 ? round(acuteLoad / chronicLoad, 2) : null;
+
+    return {
+      generatedAt: new Date().toISOString(),
+      range: analysis.range,
+      metrics: {
+        sessions7: last7.sessions,
+        sessionsPrev7: previous7.sessions,
+        activeDays28: analysis.current.sessions,
+        restDays: analysis.recovery.restDays,
+        loadRatio: baselineReliable ? loadRatio : null,
+        rawLoadRatio: loadRatio,
+        baselineReliable,
+        acuteLoad,
+        chronicLoad,
+        cardioMinutes7: Math.round(last7.cardioSec / 60),
+        tonnage7: Math.round(last7.tonnage),
+      },
+      analysis,
     };
   };
 

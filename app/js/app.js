@@ -33,6 +33,8 @@
     palette: 'sand',
     accent: 'orange',
     weeklyGoal: 4,
+    goalText: '',
+    prescriptionMinutes: 45,
     targetWeight: '',
     raceDate: '',
     parseMode: 'api',
@@ -67,6 +69,18 @@
     imageDiagnostics: null,
     remoteDiagnostics: null,
     remoteScanBusy: false,
+    entrySelectMode: false,
+    selectedEntryIds: [],
+    entryFilter: { query: '', from: '', to: '', type: 'all' },
+    entryLimit: 20,
+    heatSelectedDate: null,
+    coachDraftAttachments: [],
+    advice: null,
+    adviceBusy: false,
+    adviceRequestId: 0,
+    prescription: null,
+    prescriptionBusy: false,
+    prescriptionRequestId: 0,
   };
 
   // ---------- 存储 ----------
@@ -107,6 +121,12 @@
         state.idxSha = data.idxSha || {};
         state.appliedFixes = Array.isArray(data.appliedFixes) ? data.appliedFixes : [];
         state.trash = Array.isArray(data.trash) ? data.trash.map(normalizeEntry) : [];
+        state.advice = data.advice && typeof data.advice === 'object'
+          ? { ...data.advice, loading: false, error: '' }
+          : null;
+        state.prescription = data.prescription && typeof data.prescription === 'object'
+          ? { ...data.prescription, loading: false, error: '' }
+          : null;
         // 旧版本存的是 app-sync.json 单文件路径，切到按天目录
         if (/\.json$/i.test(state.settings.sync.path || '')) {
           state.settings.sync.path = String(state.settings.sync.path).replace(/\/?[^/]+\.json$/i, '') || 'data/workouts';
@@ -134,6 +154,8 @@
         tombstones: state.tombs,
         appliedFixes: state.appliedFixes,
         trash: state.trash,
+        advice: state.advice ? { ...state.advice, loading: false, error: '' } : null,
+        prescription: state.prescription ? { ...state.prescription, loading: false, error: '' } : null,
         daySha: state.daySha,
         dayHash: state.dayHash,
         idxHash: state.idxHash,
@@ -180,34 +202,52 @@
         })),
         note: s.note || '',
       })),
-      cardio: (e.cardio || []).map((c) => ({
-        kind: c.kind || '其他有氧',
-        distanceKm: c.distanceKm != null ? Number(c.distanceKm) : null,
-        sec: c.sec != null ? Number(c.sec) : null,
-        paceSec: c.paceSec != null ? Number(c.paceSec) : null,
-        hrAvg: c.hrAvg != null ? Number(c.hrAvg) : null,
-        hrMax: c.hrMax != null ? Number(c.hrMax) : null,
-        kcal: c.kcal != null ? Number(c.kcal) : null,
-        note: c.note || '',
-      })),
+      cardio: (e.cardio || []).map((c) => CF.normalizeCardio(c)),
       strengthSec: e.strengthSec != null && Number.isFinite(Number(e.strengthSec)) ? Number(e.strengthSec) : null,
       body: Object.assign({}, e.body || {}),
       notes: Array.isArray(e.notes) ? e.notes.slice(0, 12) : [],
+      rawTexts: Array.isArray(e.rawTexts)
+        ? e.rawTexts.filter((x) => typeof x === 'string' && x.trim()).slice(0, 12)
+        : (typeof e.rawText === 'string' && e.rawText.trim() ? [e.rawText] : []),
       images: (Array.isArray(e.images) ? e.images : []).map((x) => (
         typeof x === 'string' ? { path: x, name: x.split('/').pop() || x } : x
       )),
       source: e.source || '',
+      aiPending: false,
+      aiProcessedAt: e.aiProcessedAt || '',
+      cardioEnrichVersion: Number(e.cardioEnrichVersion || 0),
       editedAt: e.editedAt || '',
     };
+    out.aiPending = CF.inferAIPending(out);
     if (e._doc) out._doc = e._doc;
     if (e.deletedAt) out.deletedAt = e.deletedAt;
     if (e.originalDate) out.originalDate = e.originalDate;
     return out;
   }
 
-  // 公开版本不包含针对个人历史记录的一次性迁移。
+  // 已确认的历史数据修正：只在本机执行一次，并随保存后的推送同步到 GitHub。
   function applyDataFixes() {
-    return false;
+    let changed = false;
+    const fixId = '2026-12-14-drop-duplicate-outdoor-run';
+    if (state.appliedFixes.includes(fixId)) return false;
+
+    for (const entry of state.entries) {
+      if (entry.date !== '2026-12-14' || !Array.isArray(entry.cardio)) continue;
+      const before = entry.cardio.length;
+      entry.cardio = entry.cardio.filter((c) => {
+        const duplicateOutdoorRun = String(c.kind || '').includes('户外跑')
+          && Number(c.distanceKm) === 5
+          && Number(c.paceSec) === 480;
+        return !duplicateOutdoorRun;
+      });
+      if (entry.cardio.length !== before) {
+        entry.editedAt = new Date().toISOString();
+        changed = true;
+      }
+    }
+
+    state.appliedFixes.push(fixId);
+    return true;
   }
 
   // ---------- 图片存储（IndexedDB） ----------
@@ -335,15 +375,20 @@
     confirmResolver = null;
     if (resolver) resolver(result);
   }
-  function askConfirm({ title = '确认操作', message = '', okText = '确认', danger = true } = {}) {
+  function askConfirm({ title = '确认操作', message = '', okText = '确认', cancelText = '取消', tertiaryText = '', danger = true } = {}) {
     return new Promise((resolve) => {
       if (confirmResolver) closeConfirm(false);
       confirmResolver = resolve;
       $('#confirmTitle').textContent = title;
       $('#confirmMessage').textContent = message;
       const ok = $('#confirmOk');
+      const cancel = $('#confirmCancel');
+      const tertiary = $('#confirmTertiary');
       ok.textContent = okText;
       ok.className = danger ? 'btn danger' : 'btn primary';
+      cancel.textContent = cancelText;
+      tertiary.textContent = tertiaryText;
+      tertiary.hidden = !tertiaryText;
       $('#confirmMask').hidden = false;
       document.addEventListener('keydown', onConfirmKey);
       setTimeout(() => ok.focus(), 0);
@@ -351,6 +396,7 @@
   }
   $('#confirmCancel').onclick = () => closeConfirm(false);
   $('#confirmOk').onclick = () => closeConfirm(true);
+  $('#confirmTertiary').onclick = () => closeConfirm('tertiary');
   $('#confirmMask').addEventListener('click', (ev) => {
     if (ev.target === $('#confirmMask')) closeConfirm(false);
   });
@@ -397,6 +443,42 @@
     });
   }
 
+  function exerciseHintHtml(si) {
+    const d = state.draft;
+    const s = d && d.strength ? d.strength[si] : null;
+    if (!s) return '';
+    const date = $('#entryDate')?.value || d.date || '';
+    const info = CF.exerciseLastPerformance(state.entries, s.exercise, {
+      beforeDate: date,
+      excludeId: state.editingId,
+    });
+    if (!info || !info.last) return '';
+    const lastItems = info.last.items || [];
+    const shown = lastItems.slice(0, 4).map((it) => formatExerciseSet(it.weight, it.reps, it.sets));
+    if (lastItems.length > shown.length) shown.push('…');
+    const bestBits = [];
+    if (info.best) {
+      if (info.best.e1rm) bestBits.push(`E1 ${Math.round(info.best.e1rm)} kg`);
+      else if (info.best.repsTotal) bestBits.push(`最多 ${info.best.repsTotal} 次`);
+      if (info.best.date) bestBits.push(info.best.date.slice(5));
+    }
+    return `<span class="ex-last-label">上次 ${esc(info.last.date.slice(5))}</span>`
+      + `<span class="ex-last-sets">${esc(shown.join('，'))}</span>`
+      + (bestBits.length ? `<span class="ex-last-best">历史最佳 ${esc(bestBits.join(' · '))}</span>` : '');
+  }
+
+  function updateExerciseHint(si) {
+    const box = $(`#parsePreview [data-ex-hint="${si}"]`);
+    if (!box) return;
+    const html = exerciseHintHtml(si);
+    box.innerHTML = html;
+    box.hidden = !html;
+  }
+
+  function refreshExerciseHints() {
+    $$('#parsePreview [data-ex-hint]').forEach((el) => updateExerciseHint(Number(el.dataset.exHint)));
+  }
+
   function renderDraft() {
     const d = state.draft;
     const box = $('#parsePreview');
@@ -415,7 +497,9 @@
           <input type="number" min="0" step="1" data-f="strengthMin" value="${d.strengthSec ? Math.round(d.strengthSec / 60) : ''}" placeholder="分" />
         </label></div>`;
       d.strength.forEach((s, si) => {
-        html += `<div class="drow"><input class="ex-input" data-si="${si}" value="${esc(s.exercise)}" list="exList" /><div class="drow-sets">`;
+        const hint = exerciseHintHtml(si);
+        html += `<div class="draft-ex">
+          <div class="drow"><input class="ex-input" data-si="${si}" value="${esc(s.exercise)}" list="exList" /><div class="drow-sets">`;
         s.items.forEach((it, ii) => {
           html += `<span class="set-group">
             <input type="number" step="0.5" min="0" data-si="${si}" data-ii="${ii}" data-f="weight" value="${it.weight}" title="重量 kg（自重填 0）" />
@@ -426,22 +510,38 @@
             <span class="x">组</span>
           </span>`;
         });
-        html += `</div><button class="icon-btn" data-act="del-strength" data-si="${si}" title="删除">✕</button></div>`;
+        html += `</div><button class="icon-btn" data-act="del-strength" data-si="${si}" title="删除">✕</button></div>
+          <div class="ex-last-hint" data-ex-hint="${si}"${hint ? '' : ' hidden'}>${hint}</div>
+        </div>`;
       });
       html += '<button class="mini-btn" data-act="add-strength">+ 加动作</button></div>';
     }
     if (d.cardio.length) {
       html += '<div class="draft-sec"><div class="draft-title">有氧训练</div>';
       d.cardio.forEach((c, ci) => {
-        html += `<div class="drow cardio-row">
-          <select data-act="cardio-kind" data-ci="${ci}">${CF.CARDIO.map((k) => `<option value="${k.k}" ${c.kind === k.k ? 'selected' : ''}>${k.k}</option>`).join('')}</select>
-          <span class="set-group">
-            <input type="number" step="0.01" data-ci="${ci}" data-f="distanceKm" value="${c.distanceKm == null ? '' : c.distanceKm}" placeholder="km" title="距离 km" />
-            <span class="x">km</span>
-            <input data-ci="${ci}" data-f="sec" value="${c.sec ? mmss(c.sec) : ''}" placeholder="分:秒" title="时长（mm:ss 或分钟数）" />
-            <input type="number" data-ci="${ci}" data-f="hrAvg" value="${c.hrAvg == null ? '' : c.hrAvg}" placeholder="心率" title="平均心率" />
-          </span>
-          <button class="icon-btn" data-act="del-cardio" data-ci="${ci}" title="删除">✕</button></div>`;
+        const numValue = (v) => (v == null ? '' : v);
+        html += `<div class="cardio-edit">
+          <div class="drow cardio-row">
+            <select data-act="cardio-kind" data-ci="${ci}">${CF.CARDIO.map((k) => `<option value="${k.k}" ${c.kind === k.k ? 'selected' : ''}>${k.k}</option>`).join('')}</select>
+            <span class="set-group">
+              <input type="number" step="0.01" data-ci="${ci}" data-f="distanceKm" value="${numValue(c.distanceKm)}" placeholder="km" title="距离 km" />
+              <span class="x">km</span>
+              <input data-ci="${ci}" data-f="sec" value="${c.sec ? mmss(c.sec) : ''}" placeholder="分:秒" title="时长（mm:ss 或分钟数）" />
+              <input type="number" data-ci="${ci}" data-f="hrAvg" value="${numValue(c.hrAvg)}" placeholder="均心率" title="平均心率 bpm" />
+            </span>
+            <button class="icon-btn" data-act="del-cardio" data-ci="${ci}" title="删除">✕</button>
+          </div>
+          <div class="cardio-metrics">
+            <input type="number" data-ci="${ci}" data-f="hrMax" value="${numValue(c.hrMax)}" placeholder="最大心率" title="最大心率 bpm" />
+            <input type="number" data-ci="${ci}" data-f="hrMin" value="${numValue(c.hrMin)}" placeholder="最小心率" title="最小心率 bpm" />
+            <input type="number" data-ci="${ci}" data-f="cadenceSpm" value="${numValue(c.cadenceSpm)}" placeholder="平均步频" title="平均步频 spm" />
+            <input type="number" step="0.1" data-ci="${ci}" data-f="elevationGainM" value="${numValue(c.elevationGainM)}" placeholder="累计爬升 m" title="累计爬升 m" />
+            <input type="number" data-ci="${ci}" data-f="powerAvgW" value="${numValue(c.powerAvgW)}" placeholder="平均功率 W" title="平均功率 W" />
+            <input data-ci="${ci}" data-f="bestPaceSec" value="${c.bestPaceSec ? mmss(c.bestPaceSec) : ''}" placeholder="最佳配速" title="最佳/最快配速 mm:ss/km" />
+            <input type="number" data-ci="${ci}" data-f="kcal" value="${numValue(c.kcal)}" placeholder="千卡" title="消耗热量 kcal" />
+          </div>
+          ${(c.extraMetrics || []).length ? `<div class="cardio-extra">${c.extraMetrics.map((m) => `<span>${esc(m.label)} <b>${esc(String(m.value))}${m.unit ? ` ${esc(m.unit)}` : ''}</b></span>`).join('')}</div>` : ''}
+        </div>`;
       });
       html += '<button class="mini-btn" data-act="add-cardio">+ 加有氧</button></div>';
     }
@@ -537,26 +637,213 @@
       if (b.bodyfat) seg.push(`体脂 ${b.bodyfat}%`);
       if (seg.length) chips.push(`<span class="chip body">${seg.join(' · ')}</span>`);
     }
+    if (e.aiPending) chips.push('<span class="chip pending-ai">待 AI 整理</span>');
     if (e.images && e.images.length) chips.push(`<span class="chip ghost">${e.images.length} 图</span>`);
     return chips.join('');
   }
 
-  function renderEntryList(options = {}) {
-    const sorted = [...state.entries].sort((a, b) => (a.date < b.date ? 1 : -1));
-    let list = sorted.slice(0, 40);
-    if (options.focusDate && !list.some((e) => e.date === options.focusDate)) {
-      const focus = sorted.find((e) => e.date === options.focusDate);
-      if (focus) list = sorted.filter((e, index) => index < 40 || e.date === options.focusDate);
+  function renderPendingAIBar() {
+    const bar = $('#pendingAIBar');
+    if (!bar) return;
+    const count = state.entries.filter((e) => e.aiPending && !e.deletedAt).length;
+    bar.hidden = !count || state.entrySelectMode;
+    const label = $('#pendingAICount');
+    if (label) label.textContent = `${count} 条记录暂存为原文，AI 可用后可继续整理`;
+  }
+
+  function cardioEnrichCandidates() {
+    return state.entries
+      .filter((e) => !e.deletedAt && CF.entryCanEnrichCardio(e))
+      .sort((a, b) => (a.date < b.date ? 1 : -1));
+  }
+
+  function renderEnrichAIBar() {
+    const bar = $('#enrichAIBar');
+    if (!bar) return;
+    const count = cardioEnrichCandidates().length;
+    bar.hidden = !count || state.entrySelectMode || state.aiBusy;
+    const label = $('#enrichAICount');
+    if (label) label.textContent = `${count} 条跑步记录可补全心率、步频等指标`;
+  }
+
+  function renderAIBars() {
+    renderPendingAIBar();
+    renderEnrichAIBar();
+  }
+
+  function entryFilterActive() {
+    const f = state.entryFilter || {};
+    return !!(String(f.query || '').trim() || f.from || f.to || (f.type && f.type !== 'all'));
+  }
+
+  function clearEntryFilter(options = {}) {
+    state.entryFilter = { query: '', from: '', to: '', type: 'all' };
+    state.entryLimit = 20;
+    if (options.updateInputs !== false) {
+      const q = $('#entrySearchInput');
+      const from = $('#entrySearchFrom');
+      const to = $('#entrySearchTo');
+      const range = $('#entryDateRange');
+      if (q) q.value = '';
+      if (from) from.value = '';
+      if (to) to.value = '';
+      if (range) range.hidden = true;
     }
-    if (!list.length) { $('#entryList').innerHTML = '<div class="hint">还没有记录。</div>'; return; }
+    updateEntryFilterUI();
+  }
+
+  function updateEntryFilterUI() {
+    const f = state.entryFilter || {};
+    const activeType = f.type || 'all';
+    $$('#entryTypeChips [data-entry-type]').forEach((btn) => {
+      const active = btn.dataset.entryType === activeType;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    const dateBtn = $('#btnEntryDateFilter');
+    const range = $('#entryDateRange');
+    if (dateBtn) {
+      dateBtn.classList.toggle('active', !!(f.from || f.to));
+      if (range) dateBtn.setAttribute('aria-expanded', String(!range.hidden));
+    }
+  }
+
+  function searchTokens(query) {
+    return String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 4);
+  }
+
+  function highlightSearchTokens(text, tokens) {
+    const raw = String(text || '');
+    const pats = (tokens || [])
+      .filter(Boolean)
+      .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .sort((a, b) => b.length - a.length);
+    if (!pats.length) return esc(raw);
+    const re = new RegExp(`(${pats.join('|')})`, 'gi');
+    let html = '';
+    let last = 0;
+    for (const m of raw.matchAll(re)) {
+      html += esc(raw.slice(last, m.index)) + `<mark>${esc(m[0])}</mark>`;
+      last = m.index + m[0].length;
+    }
+    return html + esc(raw.slice(last));
+  }
+
+  function snippetAround(text, tokens, maxLen = 24) {
+    const raw = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!raw) return '';
+    const lower = raw.toLowerCase();
+    let idx = -1;
+    let len = 0;
+    for (const t of tokens) {
+      const i = lower.indexOf(t);
+      if (i >= 0 && (idx < 0 || i < idx)) {
+        idx = i;
+        len = t.length;
+      }
+    }
+    if (idx < 0) return highlightSearchTokens(raw, tokens);
+    const start = Math.max(0, idx - 8);
+    const end = Math.min(raw.length, Math.max(idx + len + 12, start + maxLen));
+    const prefix = start > 0 ? '…' : '';
+    const suffix = end < raw.length ? '…' : '';
+    return `${esc(prefix)}${highlightSearchTokens(raw.slice(start, end), tokens)}${esc(suffix)}`;
+  }
+
+  function entryMatchHtml(e) {
+    const tokens = searchTokens(state.entryFilter?.query);
+    if (!tokens.length) return '';
+    const candidates = [];
+    const push = (label, text) => {
+      const raw = String(text || '').replace(/\s+/g, ' ').trim();
+      if (raw) candidates.push({ label, text: raw });
+    };
+    (e.strength || []).forEach((s) => {
+      push('动作', s.exercise);
+      if (s.note) push('备注', s.note);
+      (s.items || []).forEach((it) => {
+        if (it.note) push('备注', it.note);
+        if (it.weight || it.reps || it.sets) push('组次', formatExerciseSet(it.weight, it.reps, it.sets));
+      });
+    });
+    (e.cardio || []).forEach((c) => {
+      push('有氧', `${c.kind || ''}${c.distanceKm ? ` ${c.distanceKm} km` : ''}${c.note ? ` · ${c.note}` : ''}`);
+    });
+    (e.notes || []).forEach((n) => push('备注', n));
+    (e.rawTexts || []).forEach((t) => push('原文', t));
+    const matches = [];
+    const used = new Set();
+    const limit = Math.min(2, Math.max(1, tokens.length));
+    for (const c of candidates) {
+      const lower = c.text.toLowerCase();
+      if (!tokens.some((t) => lower.includes(t))) continue;
+      const key = `${c.label}:${c.text}`;
+      if (used.has(key)) continue;
+      used.add(key);
+      matches.push({ label: c.label, html: snippetAround(c.text, tokens) });
+      if (matches.length >= limit) break;
+    }
+    if (!matches.length) return '';
+    return `<span class="entry-match"><span class="entry-match-label">命中</span>${matches.map((m) => `<span class="entry-match-hit"><em>${esc(m.label)}</em>${m.html}</span>`).join('')}</span>`;
+  }
+
+  function renderEntryList(options = {}) {
+    renderAIBars();
+    const sorted = [...state.entries].sort((a, b) => (a.date < b.date ? 1 : -1));
+    const activeFilter = entryFilterActive();
+    const rangeInvalid = !!(state.entryFilter?.from && state.entryFilter?.to && state.entryFilter.from > state.entryFilter.to);
+    const filtered = activeFilter ? CF.filterEntries(sorted, state.entryFilter) : sorted;
+    const limit = Math.max(20, Number(state.entryLimit) || 20);
+    let list = filtered.slice(0, limit);
+    if (options.focusDate && !list.some((e) => e.date === options.focusDate)) {
+      const focus = filtered.find((e) => e.date === options.focusDate);
+      if (focus) list = [...list, focus];
+    }
+    const selected = new Set(state.selectedEntryIds);
+    $('#entryList').classList.toggle('selecting', state.entrySelectMode);
+    const selectBar = $('#entrySelectBar');
+    if (selectBar) {
+      selectBar.hidden = !state.entrySelectMode;
+      $('#entrySelectCount').textContent = `已选 ${state.selectedEntryIds.length} 天`;
+      $('#btnEntrySelectAll').textContent = list.every((e) => selected.has(e.id)) ? '取消全选' : '全选当前列表';
+    }
+    const countBadge = $('#entryCountBadge');
+    if (countBadge) countBadge.textContent = activeFilter ? `${filtered.length} / ${sorted.length} 天` : `${sorted.length} 天`;
+    const summary = $('#entryFilterSummary');
+    if (summary) {
+      summary.hidden = !activeFilter;
+      summary.classList.toggle('invalid', activeFilter && rangeInvalid);
+      $('#entryFilterSummaryText').textContent = rangeInvalid
+        ? '日期范围无效：开始日期晚于结束日期'
+        : (activeFilter ? `筛选结果 ${filtered.length} 天，共 ${sorted.length} 天` : '');
+    }
+    const moreBtn = $('#btnEntryMore');
+    if (moreBtn) {
+      const remain = filtered.length - list.length;
+      moreBtn.hidden = remain <= 0;
+      moreBtn.textContent = remain > 0 ? `显示更多（还有 ${remain} 天）` : '';
+    }
+    updateEntryFilterUI();
+    if (!list.length) {
+      $('#entryList').innerHTML = rangeInvalid
+        ? '<div class="hint">日期范围无效，请调整开始和结束日期，或清除筛选。</div>'
+        : (activeFilter
+          ? '<div class="hint">没有匹配的记录。换个关键词或筛选条件。</div>'
+          : '<div class="hint">还没有记录。</div>');
+      return;
+    }
     $('#entryList').innerHTML = list.map((e) => `
-      <details class="entry${options.openId === e.id ? ' just-saved' : ''}" data-id="${e.id}"${options.openId === e.id ? ' open' : ''}>
+      <details class="entry${options.openId === e.id ? ' just-saved' : ''}${selected.has(e.id) ? ' selected' : ''}" data-id="${e.id}"${options.openId === e.id ? ' open' : ''}>
         <summary>
+          <button class="entry-pick" type="button" data-act="toggle-select" data-id="${e.id}" aria-label="选择 ${e.date}" aria-pressed="${selected.has(e.id)}">${selected.has(e.id) ? '✓' : ''}</button>
           <span class="entry-date">${e.date.slice(5)} <em>周${CF.weekdayCn(e.date)}</em></span>
           <span class="entry-chips">${summaryChips(e)}</span>
+          ${entryMatchHtml(e)}
         </summary>
         <div class="entry-body">${entryDetailHtml(e)}</div>
         <div class="entry-actions">
+          ${e.aiPending ? `<button class="mini-btn primary" data-act="ai-reprocess" data-id="${e.id}">AI 整理</button>` : ''}
+          <button class="mini-btn" data-act="ask-entry" data-id="${e.id}">问 AI</button>
           <button class="mini-btn" data-act="edit-entry" data-id="${e.id}">编辑</button>
           <button class="mini-btn danger" data-act="del-entry" data-id="${e.id}">删除</button>
         </div>
@@ -568,6 +855,24 @@
         setTimeout(() => node.classList.remove('just-saved'), 2600);
       }
     }
+  }
+
+  function setEntrySelectMode(enabled) {
+    state.entrySelectMode = !!enabled;
+    if (!enabled) state.selectedEntryIds = [];
+    renderEntryList();
+  }
+
+  function toggleSelectedEntry(id) {
+    const selected = new Set(state.selectedEntryIds);
+    if (selected.has(id)) selected.delete(id);
+    else selected.add(id);
+    state.selectedEntryIds = [...selected];
+    renderEntryList();
+  }
+
+  function entrySelectableIds() {
+    return [...document.querySelectorAll('#entryList .entry')].map((node) => node.dataset.id).filter(Boolean);
   }
 
   function entryDetailHtml(e) {
@@ -582,9 +887,65 @@
       html += '</tbody></table>';
     }
     if (e.cardio.length) {
-      html += '<table class="mini-table"><thead><tr><th>项目</th><th>距离</th><th>时长</th><th>心率</th></tr></thead><tbody>';
+      html += '<table class="mini-table cardio-detail-table"><thead><tr><th>项目</th><th>距离</th><th>时长</th><th>心率</th></tr></thead><tbody>';
       e.cardio.forEach((c) => {
-        html += `<tr><td>${esc(c.kind)}</td><td>${c.distanceKm ? c.distanceKm + ' km' : '—'}</td><td>${c.sec ? CF.fmtDurCn(c.sec) : '—'}</td><td>${c.hrAvg ? c.hrAvg + ' bpm' : '—'}</td></tr>`;
+        const hrParts = [
+          c.hrAvg ? `均 ${c.hrAvg}` : '',
+          c.hrMax ? `高 ${c.hrMax}` : '',
+          c.hrMin ? `低 ${c.hrMin}` : '',
+        ].filter(Boolean);
+        const keyMetrics = [
+          c.paceSec ? { label: '配速', value: CF.fmtPace(c.paceSec).replace('/km', '') } : null,
+          c.bestPaceSec ? { label: '最快', value: CF.fmtPace(c.bestPaceSec).replace('/km', '') } : null,
+          c.cadenceSpm ? { label: '步频', value: String(c.cadenceSpm) } : null,
+        ].filter(Boolean);
+        const detailMetrics = [
+          c.elevationGainM ? { label: '爬升', value: `${c.elevationGainM} m` } : null,
+          c.powerAvgW ? { label: '功率', value: `${c.powerAvgW} W` } : null,
+          c.kcal ? { label: '热量', value: `${Math.round(c.kcal)} kcal` } : null,
+          ...(c.extraMetrics || []).map((m) => ({
+            label: m.label,
+            value: `${m.value}${m.unit ? ` ${m.unit}` : ''}`,
+          })),
+        ].filter(Boolean);
+        const renderMetric = (m) => `<span class="metric-item"><em>${esc(m.label)}</em><b>${esc(m.value)}</b></span>`;
+        html += `<tr>
+          <td>${esc(c.kind)}</td>
+          <td>${c.distanceKm ? c.distanceKm + ' km' : '—'}</td>
+          <td>${c.sec ? CF.fmtDurCn(c.sec) : '—'}</td>
+          <td>${hrParts.length ? hrParts.join('<br>') : '—'}</td>
+        </tr>`;
+        if (keyMetrics.length || detailMetrics.length || c.note) {
+          html += `<tr class="cardio-metric-row"><td colspan="4">
+            ${keyMetrics.length ? `<div class="metric-keyline">${keyMetrics.map(renderMetric).join('')}</div>` : ''}
+            ${detailMetrics.length ? `<details class="metric-more"><summary><span>详细指标</span><i class="metric-chevron" aria-hidden="true"></i></summary><div class="metric-grid">${detailMetrics.map(renderMetric).join('')}</div></details>` : ''}
+            ${c.note ? `<div class="cardio-note">${esc(c.note)}</div>` : ''}
+          </td></tr>`;
+        }
+        const splits = Array.isArray(c.splits) ? c.splits : [];
+        if (splits.length) {
+          const rows = splits.map((s, idx) => {
+            const oneKm = s.distanceKm != null && Math.abs(s.distanceKm - 1) < 0.02;
+            const label = s.label || (oneKm ? `第 ${idx + 1} 公里` : `第 ${idx + 1} 段`);
+            const labelHasDistance = /km|公里|米|圈/i.test(label);
+            const dist = s.distanceKm != null && !oneKm && !labelHasDistance ? `<em class="split-dist">${esc(String(s.distanceKm))} km</em>` : '';
+            const time = s.sec != null ? CF.fmtDurCn(s.sec) : '—';
+            const pace = s.paceSec != null ? CF.fmtPace(s.paceSec).replace('/km', '') : '—';
+            const hr = s.hrAvg != null ? String(s.hrAvg) : '—';
+            return `<tr><td>${esc(label)}${dist}</td><td>${esc(time)}</td><td>${esc(pace)}</td><td>${esc(hr)}</td></tr>`;
+          }).join('');
+          html += `<tr class="cardio-splits-row"><td colspan="4">
+            <details class="cardio-splits" open>
+              <summary><span>分段明细 · ${splits.length} 段</span><i class="metric-chevron" aria-hidden="true"></i></summary>
+              <div class="splits-scroll">
+                <table class="splits-table">
+                  <thead><tr><th>分段</th><th>用时</th><th>配速</th><th>心率</th></tr></thead>
+                  <tbody>${rows}</tbody>
+                </table>
+              </div>
+            </details>
+          </td></tr>`;
+        }
       });
       html += '</tbody></table>';
     }
@@ -598,15 +959,32 @@
       html += `<div class="note-line">${parts.join(' · ')}</div>`;
     }
     if (e.notes.length) html += e.notes.map((n) => `<div class="note-line">${esc(n)}</div>`).join('');
+    if (e.rawTexts && e.rawTexts.length) {
+      html += `<details class="raw-source"><summary>原始描述</summary>${e.rawTexts.map((n) => `<p>${esc(n)}</p>`).join('')}</details>`;
+    }
     if (e.images && e.images.length) html += `<div class="thumbs small" data-images="${e.id}"></div>`;
     return html;
+  }
+
+  function formatExerciseSet(weight, reps, sets, { includeSets = true, includeUnit = true } = {}) {
+    const w = Number(weight) || 0;
+    const r = Number(reps) || 0;
+    const s = Number(sets) || 0;
+    const weightText = Number.isInteger(w) ? w : w.toFixed(1);
+    const load = w > 0 ? `${weightText}${includeUnit ? ' kg' : ''}` : '自重';
+    let text = r ? `${load} × ${r}` : load;
+    if (includeSets && s > 1) text += ` × ${s}组`;
+    return text;
   }
 
   const imageUrlCache = new Map();
   const fullImageUrlCache = new Map();
   const imageInflight = new Map();
+  const sessionImageBlobs = new Map();
+  const failedPersistentImages = new Set();
   let lastAIInputText = null;
   let lastAIInputSig = null;
+  let rawSaveRequested = false;
   let lastDateEvidence = '';
   let structuredTouched = false;
   let saveInFlight = false;
@@ -627,6 +1005,7 @@
     if (img.id) {
       const rec = await imgDB.get(img.id);
       blob = full ? (rec?.uploadBlob || rec?.blob) : (rec?.thumbBlob || rec?.blob);
+      if (!blob) blob = sessionImageBlobs.get(`${full ? 'full:' : 'thumb:'}${img.id}`) || sessionImageBlobs.get(img.id);
     }
 
     if (!blob && img.path && syncReadable()) {
@@ -663,13 +1042,14 @@
         div.className = 'thumb';
         div.dataset.index = String(index);
         const label = img.name || (img.path || '截图');
-        div.innerHTML = `<img alt="${esc(label)}" title="点击放大" />`;
+        div.innerHTML = `<img alt="${esc(label)}" title="点击放大" /><span class="thumb-missing">图片未加载<br>点击查看处理方式</span>`;
         box.appendChild(div);
         try {
           const url = await resolveImageUrl(img);
           const el = div.querySelector('img');
           if (url && el) {
             el.src = url;
+            div.classList.remove('missing');
             div.dataset.url = url;
           } else {
             div.classList.add('missing');
@@ -985,76 +1365,15 @@
     return out;
   }
 
-  function renderQuickFill() {
-    const box = $('#quickFill');
-    if (!box) return;
-    const exercises = CF.quickFillSuggestions(state.entries, 5);
-    const templates = CF.recentDayTemplates(state.entries, 2);
-    const notes = CF.noteSuggestions(state.entries, 2);
-    const parts = [];
-    exercises.forEach((item) => {
-      parts.push(`<button type="button" data-qf="exercise" data-name="${esc(item.exercise)}">复制上次 · ${esc(item.exercise)}</button>`);
-    });
-    templates.forEach((tpl) => {
-      parts.push(`<button type="button" data-qf="day" data-id="${esc(tpl.entryId)}">复用 ${esc(tpl.lastDate.slice(5))} 训练模板</button>`);
-    });
-    notes.forEach((item) => {
-      parts.push(`<button type="button" data-qf="note" data-text="${esc(item.text)}">＋ ${esc(item.text.slice(0, 14))}${item.text.length > 14 ? '…' : ''}</button>`);
-    });
-    box.innerHTML = parts.join('');
-  }
-
-  function handleQuickFillClick(ev) {
-    const btn = ev.target.closest('[data-qf]');
-    if (!btn) return;
-    const type = btn.dataset.qf;
-    const date = $('#entryDate').value || CF.todayISO();
-    if (!state.draft) state.draft = emptyDraft(date);
-
-    if (type === 'exercise') {
-      const suggestion = CF.quickFillSuggestions(state.entries, 20).find((x) => x.exercise === btn.dataset.name);
-      if (!suggestion) return;
-      state.draft.strength.push({
-        exercise: suggestion.exercise,
-        group: CF.detectExercise(suggestion.exercise)?.g || '其他',
-        perSide: suggestion.perSide,
-        items: JSON.parse(JSON.stringify(suggestion.items)),
-        note: '',
-      });
-      structuredTouched = true;
-      renderDraft();
-      toast(`已复制 ${suggestion.date} 的 ${suggestion.exercise} 组次`);
-      return;
-    }
-
-    if (type === 'day') {
-      const source = state.entries.find((e) => e.id === btn.dataset.id);
-      if (!source) return;
-      state.draft = {
-        ...emptyDraft(date),
-        strengthSec: source.strengthSec || null,
-        strength: JSON.parse(JSON.stringify(source.strength || [])),
-        cardio: JSON.parse(JSON.stringify(source.cardio || [])),
-      };
-      structuredTouched = true;
-      renderDraft();
-      toast(`已复用 ${source.date} 的动作模板`);
-      return;
-    }
-
-    if (type === 'note') {
-      const input = $('#entryText');
-      const text = btn.dataset.text || '';
-      input.value = input.value ? `${input.value.replace(/\s*$/, '')}\n${text}` : text;
-      input.focus();
-    }
-  }
-
   function renderAnalysis() {
     const box = $('#analysisBody');
     if (!box) return;
-    const a = CF.analyzeTraining(state.entries, state.settings, 28);
-    $('#analysisRange').textContent = `${a.range.from.slice(5)} ~ ${a.range.to.slice(5)}`;
+    const days = Number(state.analysisDays) || 28;
+    const a = CF.analyzeTraining(state.entries, state.settings, days);
+    const rangeLabel = $('#analysisRange');
+    if (rangeLabel) rangeLabel.textContent = `${a.range.from.slice(5)} ~ ${a.range.to.slice(5)}`;
+    const daysSelect = $('#analysisDaysSelect');
+    if (daysSelect) daysSelect.value = String(days);
     const loadText = a.load.ratio == null ? '—' : `${a.load.ratio.toFixed(2)}×`;
     const bodyText = a.body?.weight != null
       ? `体重 ${a.body.weight > 0 ? '+' : ''}${a.body.weight} kg${a.body.bodyfat != null ? `，体脂 ${a.body.bodyfat > 0 ? '+' : ''}${a.body.bodyfat}%` : ''}`
@@ -1085,40 +1404,230 @@
     `;
   }
 
+  function renderHeatDayDetail() {
+    const box = $('#heatDayDetail');
+    if (!box) return;
+    const date = state.heatSelectedDate;
+    const entry = date ? state.entries.find((e) => e.date === date) : null;
+    if (!entry) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    const exNames = (entry.strength || []).map((s) => s.exercise).join('、');
+    const noteText = (entry.notes || []).filter(Boolean).join('；');
+    const shortNote = noteText.length > 60 ? `${noteText.slice(0, 60)}…` : noteText;
+    box.innerHTML = `
+      <div class="heat-detail-head">
+        <div class="heat-detail-title">
+          <b>${esc(date.slice(5))} 周${CF.weekdayCn(date)}</b>
+          <span class="entry-chips">${summaryChips(entry)}</span>
+        </div>
+        <button type="button" class="icon-btn" data-act="close-heat" title="关闭" aria-label="关闭当天摘要">✕</button>
+      </div>
+      ${exNames ? `<div class="heat-detail-line"><span>力量</span>${esc(exNames)}</div>` : ''}
+      ${shortNote ? `<div class="heat-detail-line"><span>备注</span>${esc(shortNote)}</div>` : ''}
+      <div class="heat-detail-actions">
+        <button type="button" class="mini-btn primary" data-act="open-heat-entry" data-entry-id="${entry.id}" data-date="${esc(date)}">查看当天记录</button>
+      </div>`;
+    box.hidden = false;
+  }
+
+  function closeHeatDetail() {
+    if (!state.heatSelectedDate) return;
+    state.heatSelectedDate = null;
+    $$('#trainingHeatmap .heat-cell').forEach((el) => {
+      el.classList.remove('selected');
+      el.setAttribute('aria-pressed', 'false');
+    });
+    renderHeatDayDetail();
+  }
+
+  function selectHeatDay(date) {
+    if (!date) return;
+    state.heatSelectedDate = state.heatSelectedDate === date ? null : date;
+    $$('#trainingHeatmap .heat-cell').forEach((el) => {
+      const selected = el.dataset.date === state.heatSelectedDate;
+      el.classList.toggle('selected', selected);
+      el.setAttribute('aria-pressed', String(selected));
+    });
+    renderHeatDayDetail();
+  }
+
+  function renderTrainingHeatmap(endDate) {
+    const box = $('#trainingHeatmap');
+    const monthsBox = $('#heatMonths');
+    const summary = $('#heatmapSummary');
+    const rangeLabel = $('#heatRange');
+    if (!box) return;
+    const end = endDate || CF.todayISO();
+    const start = CF.addDays(CF.weekStart(end), -77);
+    const entryByDate = new Map(state.entries.map((e) => [e.date, e]));
+    const cells = [];
+    let activeDays = 0;
+    const monthCells = [];
+    let lastMonth = '';
+    for (let i = 0; i < 84; i += 1) {
+      const d = CF.addDays(start, i);
+      if (d > end) {
+        cells.push('<i class="heat-blank"></i>');
+        continue;
+      }
+      const entry = entryByDate.get(d);
+      if (!entry) {
+        cells.push(`<i class="heat-cell level-0${d === end ? ' is-today' : ''}" title="${d} 休息" aria-label="${d} 无记录"></i>`);
+        continue;
+      }
+      const s = CF.entryStats(entry);
+      const minutes = Math.round(s.totalSec / 60);
+      const load = minutes + s.tonnage / 1000 + s.cardioKm * 2;
+      const level = !s.hasStrength && !s.hasCardio ? 0 : load >= 95 ? 4 : load >= 60 ? 3 : load >= 30 ? 2 : 1;
+      if (level > 0) activeDays += 1;
+      const parts = [];
+      if (s.hasStrength) parts.push(`力量 ${Math.round(s.strengthSec / 60) || '—'} 分钟`);
+      if (s.hasCardio) parts.push(`有氧 ${Math.round(s.cardioSec / 60)} 分钟`);
+      if (s.hasBody) parts.push('身体记录');
+      const label = parts.join(' · ') || '记录';
+      const selected = state.heatSelectedDate === d;
+      cells.push(`<i class="heat-cell level-${level} has-entry${d === end ? ' is-today' : ''}${selected ? ' selected' : ''}" data-entry-id="${entry.id}" data-date="${d}" role="button" tabindex="0" aria-pressed="${selected}" title="${d} 周${CF.weekdayCn(d)} ${label}" aria-label="${d} 周${CF.weekdayCn(d)} ${label}"></i>`);
+    }
+    for (let w = 0; w < 12; w += 1) {
+      const weekDate = CF.addDays(start, w * 7);
+      const month = Number(weekDate.slice(5, 7));
+      if (month !== lastMonth) {
+        monthCells.push(`<span style="grid-column: ${w + 1}">${month}月</span>`);
+        lastMonth = month;
+      }
+    }
+    if (monthsBox) monthsBox.innerHTML = monthCells.join('');
+    box.innerHTML = cells.join('');
+    if (summary) summary.textContent = `近 12 周 · ${activeDays} 天`;
+    if (rangeLabel) rangeLabel.textContent = `${start.slice(5)} ~ ${end.slice(5)}`;
+    if (state.heatSelectedDate && !entryByDate.has(state.heatSelectedDate)) state.heatSelectedDate = null;
+    renderHeatDayDetail();
+  }
+
+  function renderStatsAI(agg, prevAgg, options = {}) {
+    const box = $('#statsLocalSummary');
+    const chips = $('#statsAiChips');
+    if (!box || !chips) return;
+
+    const sentences = [];
+    if (!agg.sessions) {
+      sentences.push('当前周期还没有训练记录，先保存一次训练或截图，统计会自动汇总。');
+    } else {
+      sentences.push(`共 ${agg.sessions} 次训练、${fmtDurationHM(agg.totalSec)}，其中力量 ${agg.strengthSessions} 次、有氧 ${agg.cardioSessions} 次。`);
+      if (options.showCompare && prevAgg?.sessions) {
+        const sessionPct = Math.round(((agg.sessions - prevAgg.sessions) / prevAgg.sessions) * 100);
+        if (sessionPct !== 0) {
+          sentences.push(`训练次数较上一周期${sessionPct > 0 ? '增加' : '减少'} ${Math.abs(sessionPct)}%。`);
+        }
+      }
+      if (options.showCompare && prevAgg?.tonnage > 0 && agg.tonnage > 0) {
+        const tonnagePct = Math.round(((agg.tonnage - prevAgg.tonnage) / prevAgg.tonnage) * 100);
+        if (Math.abs(tonnagePct) >= 5) {
+          sentences.push(`力量容量${tonnagePct > 0 ? '上升' : '下降'} ${Math.abs(tonnagePct)}%。`);
+        }
+      }
+      if (options.weightNow != null) {
+        sentences.push(options.weightDelta == null
+          ? `最新体重 ${options.weightNow} kg。`
+          : `体重 ${options.weightDelta > 0 ? '增加' : options.weightDelta < 0 ? '下降' : '持平'} ${Math.abs(options.weightDelta).toFixed(1)} kg。`);
+      }
+    }
+
+    box.innerHTML = `<span class="stats-local-label">本地速览</span><p>${sentences.map(esc).join('')}</p>`;
+
+    const questionMap = {
+      load: {
+        label: '负荷合理吗',
+        prompt: '请结合当前周期和上一周期的训练次数、时长、容量与有氧量，判断训练负荷是否合理，是否存在进步过快或恢复不足，并给出下一周期安排。',
+      },
+      run: {
+        label: '有氧变化',
+        prompt: '请重点分析跑步、骑行等有氧记录的距离、时长、配速、心率、步频和热量等指标变化，指出有氧能力或疲劳信号，并给出下一次有氧训练建议。',
+      },
+      strength: {
+        label: '力量进展',
+        prompt: '请重点分析力量容量、组数、肌群结构、主要动作 PR 和估算 1RM 趋势，指出是否需要渐进加重或安排减载。',
+      },
+      body: {
+        label: '体重变化',
+        prompt: '请结合体重、体脂、训练量和有氧量，分析当前身体数据变化是否合理，并给出饮食、有氧和力量训练配合建议。',
+      },
+      week: {
+        label: '下周安排',
+        prompt: '请基于当前统计和最近训练记录，安排下一周训练，明确训练日、动作、组数次数和有氧内容。',
+      },
+    };
+    const available = [];
+    if (agg.sessions) available.push('load', 'week');
+    if (agg.cardioSessions || agg.cardioKm) available.push('run');
+    if (agg.tonnage || agg.sets) available.push('strength');
+    if (options.weightNow != null) available.push('body');
+
+    const tabOrder = {
+      overview: ['load', 'run', 'strength', 'body', 'week'],
+      run: ['run', 'load', 'week', 'body'],
+      strength: ['strength', 'load', 'week', 'body'],
+      body: ['body', 'load', 'run', 'strength'],
+    }[options.tab || 'overview'];
+    const questions = [...new Set([...tabOrder.filter((key) => available.includes(key)), ...available])]
+      .slice(0, 4)
+      .map((key) => questionMap[key]);
+
+    if (!questions.length) {
+      questions.push({ label: '如何开始记录', prompt: '我刚开始使用，请告诉我应该优先记录哪些训练数据，以及如何安排第一周训练。' });
+    }
+    chips.innerHTML = questions.map((q) =>
+      `<button type="button" class="stats-q" data-stats-question="${esc(q.prompt)}">${esc(q.label)}</button>`).join('');
+  }
+
   function renderStats() {
     const { from, to } = periodRange();
     const agg = CF.rangeStats(state.entries, from, to);
     const prevAgg = CF.rangeStats(state.entries, CF.addDays(from, -agg.days), CF.addDays(from, -1));
-    const firstDate = state.entries.reduce((a, e) => (!a || e.date < a ? e.date : a), '');
-    const allAgg = firstDate ? CF.rangeStats(state.entries, firstDate, CF.todayISO()) : agg;
     const body = CF.bodySeries(state.entries.filter((e) => e.date >= from && e.date <= to));
     const bodyAll = CF.bodySeries(state.entries);
     const weightNow = bodyAll.length ? bodyAll[bodyAll.length - 1].weight : null;
     const weightDelta = body.length >= 2 ? body[body.length - 1].weight - body[0].weight : null;
     const showPeriodCompare = state.period !== 365 && state.period !== 'all';
-
-    $('#totalGrid').innerHTML = [
-      { k: '总次数', v: `${allAgg.sessions}`, sub: `力量 ${allAgg.strengthSessions} · 有氧 ${allAgg.cardioSessions}` },
-      { k: '总时间', v: fmtDurationHM(allAgg.totalSec), sub: '力量 + 有氧' },
-      { k: '力量时间', v: fmtDurationHM(allAgg.strengthSec), sub: `${allAgg.sets} 组${allAgg.strengthEstimatedSec ? ' · 含截图估算' : ''}` },
-      { k: '有氧时间', v: fmtDurationHM(allAgg.cardioSec), sub: `${CF.round(allAgg.cardioKm, 1)} km` },
-    ].map((x) => `
-      <div class="total-item">
-        <div class="total-k">${x.k}</div>
-        <div class="total-v">${x.v}</div>
-        <div class="total-sub">${x.sub}</div>
-      </div>`).join('');
+    const statsTabs = ['overview', 'run', 'strength', 'body'];
+    if (!statsTabs.includes(state.statsTab)) state.statsTab = 'overview';
+    renderStatsAI(agg, prevAgg, {
+      showCompare: showPeriodCompare,
+      weightNow,
+      weightDelta,
+      tab: state.statsTab,
+    });
+    $$('#statsTabs [data-stats-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.statsTab === state.statsTab);
+    });
+    $$('[data-stats-panel]').forEach((panel) => {
+      panel.hidden = panel.dataset.statsPanel !== state.statsTab;
+    });
 
     const kpis = [
-      { k: '训练次数', v: agg.sessions, sub: `力量 ${agg.strengthSessions} · 有氧 ${agg.cardioSessions}`, delta: showPeriodCompare ? agg.sessions - prevAgg.sessions : null },
-      { k: '总时长', v: fmtDurationHM(agg.totalSec), sub: `力量 ${fmtDurationHM(agg.strengthSec)} · 有氧 ${fmtDurationHM(agg.cardioSec)}` },
-      { k: '力量时长', v: fmtDurationHM(agg.strengthSec), sub: `${agg.sets} 组 / ${agg.reps} 次${agg.strengthEstimatedSec ? ' · 含估算' : ''}` },
-      { k: '有氧时长', v: fmtDurationHM(agg.cardioSec), sub: `${CF.round(agg.cardioKm, 1)} km`, delta: showPeriodCompare && prevAgg.cardioSec ? Math.round(((agg.cardioSec - prevAgg.cardioSec) / prevAgg.cardioSec) * 100) : null, pct: true },
-      { k: '力量容量', v: CF.fmtTonnage(agg.tonnage), sub: `${agg.sets} 组 / ${agg.reps} 次`, delta: showPeriodCompare && prevAgg.tonnage ? Math.round(((agg.tonnage - prevAgg.tonnage) / prevAgg.tonnage) * 100) : null, pct: true },
-      { k: '体重', v: weightNow ? `${weightNow} kg` : '—', sub: weightDelta == null ? '可在下方记录' : `区间 ${weightDelta > 0 ? '+' : ''}${weightDelta.toFixed(1)} kg` },
+      { k: '训练次数', v: agg.sessions, sub: `力量 ${agg.strengthSessions} · 有氧 ${agg.cardioSessions}`, delta: showPeriodCompare ? agg.sessions - prevAgg.sessions : null, tab: 'overview', target: '#chartSessions' },
+      { k: '总时长', v: fmtDurationHM(agg.totalSec), sub: `力量 ${fmtDurationHM(agg.strengthSec)} · 有氧 ${fmtDurationHM(agg.cardioSec)}`, tab: 'overview', target: '#analysisBody' },
+      { k: '力量时长', v: fmtDurationHM(agg.strengthSec), sub: `${agg.sets} 组 / ${agg.reps} 次${agg.strengthEstimatedSec ? ' · 含估算' : ''}`, tab: 'strength', target: '#chartTonnage' },
+      { k: '有氧时长', v: fmtDurationHM(agg.cardioSec), sub: `${CF.round(agg.cardioKm, 1)} km`, delta: showPeriodCompare && prevAgg.cardioSec ? Math.round(((agg.cardioSec - prevAgg.cardioSec) / prevAgg.cardioSec) * 100) : null, pct: true, tab: 'run', target: '#chartRun' },
+      { k: '力量容量', v: CF.fmtTonnage(agg.tonnage), sub: `${agg.sets} 组 / ${agg.reps} 次`, delta: showPeriodCompare && prevAgg.tonnage ? Math.round(((agg.tonnage - prevAgg.tonnage) / prevAgg.tonnage) * 100) : null, pct: true, tab: 'strength', target: '#chartTonnage' },
+      { k: '体重', v: weightNow ? `${weightNow} kg` : '—', sub: weightDelta == null ? '可在身体页记录' : `区间 ${weightDelta > 0 ? '+' : ''}${weightDelta.toFixed(1)} kg`, tab: 'body', target: '#chartWeight' },
     ];
+    if (agg.avgHR || agg.hrMax || agg.hrMin) {
+      kpis.push({
+        k: '心率',
+        v: agg.avgHR ? `${agg.avgHR}` : '—',
+        sub: `最高 ${agg.hrMax || '—'} · 最低 ${agg.hrMin || '—'} bpm`,
+        tab: 'run', target: '#chartRun',
+      });
+    }
+    if (agg.kcal) kpis.push({ k: '消耗热量', v: `${agg.kcal}`, sub: '有氧记录汇总 kcal', tab: 'run', target: '#cardioTable' });
+    if (agg.elevationGainM) kpis.push({ k: '累计爬升', v: `${agg.elevationGainM} m`, sub: '有氧记录汇总', tab: 'run', target: '#chartRun' });
     $('#kpiGrid').innerHTML = kpis.map((x) => `
-      <div class="kpi">
+      <div class="kpi kpi-link" data-detail-tab="${x.tab}" data-detail-target="${x.target}" role="button" tabindex="0" aria-label="查看${esc(x.k)}细节">
+        <span class="kpi-chevron" aria-hidden="true">›</span>
         <div class="kpi-k">${x.k}</div>
         <div class="kpi-v">${x.v}</div>
         <div class="kpi-sub">${x.sub}${x.delta != null ? `<span class="delta ${x.delta >= 0 ? 'up' : 'down'}">${x.delta >= 0 ? '+' : ''}${x.delta}${x.pct ? '%' : ''}</span>` : ''}</div>
@@ -1129,25 +1638,77 @@
     });
     renderAnalysis();
 
+    const groupBox = $('#groupBars');
+    if (groupBox) {
+      const groupEntries = Object.entries(agg.groups || {}).sort((a, b) => b[1] - a[1]);
+      const maxGroup = groupEntries.length ? groupEntries[0][1] : 0;
+      groupBox.innerHTML = groupEntries.length ? groupEntries.map(([name, count]) => `
+        <div class="group-bar-row">
+          <span class="group-bar-label">${esc(name)}</span>
+          <div class="group-bar-track"><i style="width:${Math.max(8, Math.round(count / maxGroup * 100))}%"></i></div>
+          <b>${count}</b>
+        </div>`).join('') : '<div class="hint">区间内没有力量动作记录。</div>';
+    }
+
+    const statsRangeLabel = $('#statsAiRange');
+    if (statsRangeLabel) {
+      statsRangeLabel.textContent = state.period === 'all' ? `${from} ~ ${to}` : `近 ${agg.days} 天`;
+    }
+
+    renderTrainingHeatmap(to);
+
     const unit = chartBucketUnit(agg.days);
     const buckets = bucketSeries(state.entries, from, to, unit);
     const rangeTitle = (w) => `${w.rangeStart.slice(5).replace('-', '/')}–${w.rangeEnd.slice(5).replace('-', '/')}`;
+
+    const distributionDays = Number(state.distributionDays) || 30;
+    const distributionFrom = CF.addDays(to, -(distributionDays - 1));
+    const distributionBuckets = bucketSeries(state.entries, distributionFrom, to, chartBucketUnit(distributionDays));
+    const typeDefs = [
+      { key: 'strength', label: '力量', color: themeColor('--chart-blue', '#0a84ff') },
+      { key: 'run', label: '跑步', color: themeColor('--chart-green', '#30d158') },
+      { key: 'ride', label: '骑行', color: themeColor('--chart-orange', '#ff9f0a') },
+      { key: 'other', label: '其他有氧', color: themeColor('--chart-purple', '#bf5af2') },
+    ];
+    const countActivityTypes = (start, end) => {
+      const counts = { strength: 0, run: 0, ride: 0, other: 0 };
+      state.entries.filter((e) => e.date >= start && e.date <= end).forEach((e) => {
+        if ((e.strength || []).length) counts.strength += 1;
+        (e.cardio || []).forEach((c) => {
+          const kind = String(c.kind || '');
+          if (kind.includes('跑')) counts.run += 1;
+          else if (/骑|单车|骑行/.test(kind)) counts.ride += 1;
+          else counts.other += 1;
+        });
+      });
+      return counts;
+    };
+    const legendEl = $('#sessionLegend');
+    if (legendEl) {
+      legendEl.innerHTML = typeDefs.map((t) =>
+        `<span><i style="background:${t.color}"></i>${t.label}</span>`).join('');
+    }
+    const distributionSelect = $('#distributionDaysSelect');
+    if (distributionSelect) distributionSelect.value = String(distributionDays);
     Charts.bars($('#chartSessions'), {
-      data: buckets.map((w) => ({
-        label: w.label,
-        value: w.sessions,
-        color: w.sessions >= Number(state.settings.weeklyGoal)
-          ? themeColor('--chart-green', '#30d158')
-          : themeColor('--chart-gray', '#48484a'),
-        tipTitle: rangeTitle(w),
-        tipLines: [
-          `训练 ${w.sessions} 次`,
-          `力量 ${w.strengthSessions} 天 · 有氧 ${w.cardioSessions} 天`,
-          w.totalSec ? `总时长 ${fmtDurationHM(w.totalSec)}` : '暂无时长记录',
-        ],
-      })),
-      height: 170, yFmt: (v) => String(Math.round(v)),
+      data: distributionBuckets.map((w) => {
+        const counts = countActivityTypes(w.rangeStart, w.rangeEnd);
+        const total = typeDefs.reduce((sum, t) => sum + counts[t.key], 0);
+        return {
+          label: w.label,
+          value: total,
+          segments: typeDefs.map((t) => ({ value: counts[t.key], color: t.color })),
+          tipTitle: rangeTitle(w),
+          tipLines: [
+            `共 ${total} 次运动`,
+            ...typeDefs.filter((t) => counts[t.key]).map((t) => `${t.label} ${counts[t.key]} 次`),
+            `训练日 ${w.sessions} 天`,
+          ],
+        };
+      }),
+      height: 190, integerY: true, yFmt: (v) => String(Math.round(v)),
     });
+
     Charts.bars($('#chartTonnage'), {
       data: buckets.map((w) => ({
         label: w.label,
@@ -1169,24 +1730,74 @@
     if (!exList.length) {
       sel.innerHTML = '';
       $('#chartEx').innerHTML = '<div class="chart-empty">还没有力量记录</div>';
+      $('#exHistory').innerHTML = '';
     } else {
-      const cur = sel.value && exList.some((e) => e.exercise === sel.value) ? sel.value : exList[0].exercise;
+      const selectedExists = exList.some((e) => e.exercise === state.selectedExercise);
+      const cur = (sel.value && exList.some((e) => e.exercise === sel.value))
+        ? sel.value
+        : (selectedExists ? state.selectedExercise : exList[0].exercise);
+      state.selectedExercise = cur;
       sel.innerHTML = exList.map((e) => `<option value="${esc(e.exercise)}" ${e.exercise === cur ? 'selected' : ''}>${esc(e.exercise)}（${e.sessions} 次）</option>`).join('');
       const series = CF.exerciseSeries(state.entries, cur);
-      const weighted = series.some((p) => p.e1rm > 0);
+      const hasWeight = series.some((p) => (p.topWeight || p.weight) > 0);
+      const metricButtons = $$('#exMetricChips [data-ex-metric]');
+      let exMetric = state.exMetric || (hasWeight ? 'e1rm' : 'reps');
+      if ((exMetric === 'e1rm' || exMetric === 'weight') && !hasWeight) exMetric = 'reps';
+      state.exMetric = exMetric;
+      metricButtons.forEach((btn) => {
+        const metric = btn.dataset.exMetric;
+        btn.classList.toggle('active', metric === exMetric);
+        btn.disabled = (metric === 'e1rm' || metric === 'weight') && !hasWeight;
+      });
+      const metricConfig = {
+        e1rm: {
+          name: '估算 1RM',
+          color: themeColor('--chart-pink', '#ff375f'),
+          value: (p) => p.e1rm || null,
+          fmt: (v) => `${Math.round(v)} kg`,
+          tip: (p) => `${Math.round(p.e1rm)} kg 估算 1RM`,
+        },
+        weight: {
+          name: '最高重量',
+          color: themeColor('--chart-blue', '#0a84ff'),
+          value: (p) => p.topWeight || p.weight || null,
+          fmt: (v) => `${Math.round(v)} kg`,
+          tip: (p) => `${Math.round(p.topWeight || p.weight)} kg 最高单组重量`,
+        },
+        reps: {
+          name: '总次数',
+          color: themeColor('--chart-green', '#30d158'),
+          value: (p) => p.repsTotal || null,
+          fmt: (v) => `${Math.round(v)} 次`,
+          tip: (p) => `总次数 ${p.repsTotal} 次`,
+        },
+      }[exMetric];
       Charts.line($('#chartEx'), {
         height: 210,
         area: true,
-        series: [{ name: cur, color: themeColor('--chart-pink', '#ff375f'), points: series.map((p) => ({
+        integerY: exMetric === 'reps',
+        series: [{ name: metricConfig.name, color: metricConfig.color, points: series.map((p) => ({
           x: p.date,
-          y: weighted ? Math.round(p.e1rm) : p.repsTotal,
-          label: `${p.date} ${weighted ? Math.round(p.e1rm) + ' kg（估算 1RM）' : '总量 ' + p.repsTotal + ' 次'}`,
-          tipLines: [weighted ? `${Math.round(p.e1rm)} kg 估算 1RM` : `总量 ${p.repsTotal} 次`],
+          y: metricConfig.value(p),
+          label: `${p.date} ${metricConfig.tip(p)}`,
+          tipLines: [metricConfig.tip(p)],
         })) }],
-        yFmt: (v) => `${Math.round(v)}`,
+        yFmt: metricConfig.fmt,
         xFmt: (x) => x.slice(5),
         xTipFmt: (x) => x,
       });
+
+      const recentSets = series.slice(-3).reverse();
+      $('#exHistory').innerHTML = recentSets.length ? `
+        <div class="ex-history-head">最近 ${recentSets.length} 次</div>
+        <div class="ex-history-list">
+          ${recentSets.map((p) => `
+            <button type="button" class="ex-history-row" data-entry-id="${esc(p.id || '')}" data-date="${esc(p.date)}" title="查看 ${p.date} 的训练记录">
+              <span class="ex-history-date">${p.date.slice(5)}</span>
+              <span class="ex-history-set">${esc(formatExerciseSet(p.topWeight, p.topReps, p.topSets))}</span>
+              <span class="ex-history-meta">${p.repsTotal ? `${p.repsTotal} 次` : ''}${p.e1rm ? ` · E1 ${Math.round(p.e1rm)}` : ''}</span>
+            </button>`).join('')}
+        </div>` : '';
     }
 
     // 跑步：距离柱 + 可切换指标线
@@ -1311,8 +1922,25 @@
     // PR 表
     const prs = CF.prList(state.entries).filter((p) => p.sessions >= 2);
     $('#prTable').innerHTML = prs.length ? `
-      <table class="mini-table"><thead><tr><th>动作</th><th>最好单组</th><th>估算 1RM</th><th>日期</th><th>次数</th></tr></thead><tbody>
-      ${prs.map((p) => `<tr><td>${esc(p.exercise)}</td><td>${p.bestWeight ? `${p.bestWeight} kg × ${p.bestReps}` : `${p.bestReps} 次`}</td><td>${p.e1rm || '—'}${p.e1rm ? ' kg' : ''}</td><td class="dim">${p.bestDate || '—'}</td><td class="dim">${p.sessions}</td></tr>`).join('')}
+      <table class="mini-table pr-table"><thead><tr><th>动作</th><th>最大组</th><th>估算组</th><th>1RM kg</th><th>次数</th></tr></thead><tbody>
+      ${prs.map((p) => {
+        const maxText = p.topWeight
+          ? formatExerciseSet(p.topWeight, p.topReps, p.topSets, { includeUnit: false })
+          : (p.bestReps ? formatExerciseSet(0, p.bestReps, 0) : '—');
+        const e1Text = p.bestReps ? formatExerciseSet(p.bestWeight, p.bestReps, 0, { includeUnit: false }) : '—';
+        const maxDate = p.topDate || (!p.topWeight ? p.bestDate : null);
+        const e1Date = p.bestDate && p.bestDate !== maxDate ? p.bestDate : null;
+        const dateHint = (date, prefix = '') => date
+          ? `<small class="pr-sub-date">${prefix}${date.slice(5)}</small>`
+          : '';
+        return `<tr class="pr-row" data-exercise-trend="${esc(p.exercise)}" tabindex="0" role="button" title="查看 ${esc(p.exercise)} 趋势">
+          <td>${esc(p.exercise)}</td>
+          <td>${esc(maxText)}${dateHint(maxDate)}</td>
+          <td>${esc(e1Text)}${dateHint(e1Date)}</td>
+          <td>${p.e1rm || '—'}</td>
+          <td class="dim">${p.sessions}</td>
+        </tr>`;
+      }).join('')}
       </tbody></table>` : '<div class="hint">力量记录还不够。</div>';
 
     // 有氧分布
@@ -1424,13 +2052,497 @@
     } catch (_) { /* 存储满不影响当前会话 */ }
   }
 
+  function adviceTimeText(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function renderInsights() {
+    const goalInput = $('#goalInput');
+    if (goalInput && document.activeElement !== goalInput) {
+      goalInput.value = state.settings.goalText || '';
+    }
+    if (!$('#view-insights')) return;
+
+    if (!state.advice && !state.adviceBusy) {
+      state.advice = CF.adviceMetrics(state.entries, state.settings);
+    }
+    const advice = state.advice;
+    if (!advice) return;
+    const aiConfigured = (() => {
+      const cfg = aiCfg();
+      return !!(cfg.apiKey && cfg.model);
+    })();
+
+    const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+    if (advice.loading) {
+      setText('#adviceHeadline', 'AI 正在结合最新训练、目标和近期数据生成建议…');
+    } else if (advice.error && !advice.aiText) {
+      setText('#adviceHeadline', 'AI 建议生成失败，可重试；近期训练数据仍在下方汇总。');
+    } else if (advice.aiText) {
+      setText('#adviceHeadline', '已根据近期训练记录和当前目标生成练后分析。');
+    } else if (state.prescriptionBusy || state.prescription?.loading) {
+      setText('#adviceHeadline', 'AI 正在结合当前状态生成练前处方…');
+    } else if (state.prescription?.aiText) {
+      setText('#adviceHeadline', '练前处方已生成；保存训练后可继续生成练后分析。');
+    } else if (advice.needConfig || !aiConfigured) {
+      setText('#adviceHeadline', '配置 AI 模型后，可生成练前处方和练后分析。');
+    } else {
+      setText('#adviceHeadline', '可先生成练前处方；保存训练或更新目标后生成练后分析。');
+    }
+    setText('#adviceUpdated', advice.updatedAt ? `更新于 ${adviceTimeText(advice.updatedAt)}` : '');
+    setText('#adviceRange', advice.range?.days ? `近 ${advice.range.days} 天` : '近 28 天');
+
+    const ratioLabel = advice.metrics?.baselineReliable ? '急慢性负荷比' : '负荷比（基线不足）';
+    const metrics = [
+      { v: `${advice.metrics?.sessions7 ?? 0} 次`, k: '近 7 天训练' },
+      { v: advice.metrics?.loadRatio != null ? `${advice.metrics.loadRatio}×` : '—', k: ratioLabel },
+      { v: `${advice.metrics?.restDays ?? 0} 天`, k: '距上次训练' },
+      { v: `${advice.metrics?.cardioMinutes7 ?? 0} 分`, k: '近 7 天有氧' },
+    ];
+    $('#adviceMetrics').innerHTML = metrics.map((m) =>
+      `<div class="advice-metric"><b>${m.v}</b><span>${m.k}</span></div>`).join('');
+
+    const aiBox = $('#adviceAi');
+    if (aiBox) {
+      if (advice.loading) {
+        aiBox.innerHTML = '<div class="advice-loading">正在生成 AI 建议…</div>';
+      } else {
+        const errorHtml = advice.error
+          ? `<div class="advice-error">AI 请求失败：${esc(advice.error)}。可点击右上角“重新分析”。</div>`
+          : '';
+        if (advice.aiText) {
+          aiBox.innerHTML = errorHtml + renderMarkdownLite(advice.aiText);
+        } else if (advice.needConfig || !aiConfigured) {
+          aiBox.innerHTML = `
+            <div class="advice-empty">
+              <span>还没有配置 AI 模型。配置后，每次保存训练或修改目标都会生成针对性建议。</span>
+              <button class="btn primary" type="button" data-advice-settings>去配置 AI</button>
+            </div>`;
+        } else if (advice.error) {
+          aiBox.innerHTML = `
+            <div class="advice-empty">
+              <span>AI 建议生成失败：${esc(advice.error)}</span>
+              <button class="btn primary" type="button" data-advice-retry>重新尝试</button>
+            </div>`;
+        } else {
+          aiBox.innerHTML = `
+            <div class="advice-empty">
+              <span>还没有 AI 建议。保存一条训练，或设置目标后点击“保存目标并重新分析”。</span>
+              <button class="btn" type="button" data-advice-retry>立即生成</button>
+            </div>`;
+        }
+      }
+    }
+
+    const refreshBtn = $('#btnRefreshAdvice');
+    if (refreshBtn) {
+      refreshBtn.disabled = !!advice.loading;
+      refreshBtn.textContent = advice.loading ? '生成中…' : '重新分析';
+    }
+
+    renderPrescription(aiConfigured);
+  }
+
+  function renderPrescription(aiConfigured) {
+    const minutes = Number(state.settings.prescriptionMinutes) || 45;
+    $$('#prescriptionMinutesChips [data-minutes]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.minutes) === minutes);
+    });
+
+    const btn = $('#btnGeneratePrescription');
+    if (btn) {
+      btn.disabled = !!state.prescriptionBusy;
+      btn.textContent = state.prescriptionBusy ? '正在生成…' : (state.prescription?.aiText ? '重新生成处方' : '生成今日训练');
+    }
+
+    const meta = $('#prescriptionMeta');
+    if (meta) {
+      const p = state.prescription;
+      if (state.prescriptionBusy || p?.loading) meta.textContent = 'AI 生成中';
+      else if (p?.date === CF.todayISO()) meta.textContent = `今日 · ${p.minutes || minutes} 分钟`;
+      else if (p?.date) meta.textContent = `${p.date.slice(5).replace('-', '/')} · ${p.minutes || minutes} 分钟`;
+      else meta.textContent = '手动生成';
+    }
+
+    const box = $('#prescriptionAi');
+    if (!box) return;
+    const p = state.prescription;
+    if (p?.loading && !p.aiText) {
+      box.innerHTML = '<div class="advice-loading">正在结合近期训练安排今日处方…</div>';
+      return;
+    }
+
+    const errorHtml = p?.error
+      ? `<div class="advice-error">处方生成失败：${esc(p.error)}。可重试。</div>`
+      : '';
+
+    if (p?.aiText) {
+      const staleHtml = p.date && p.date !== CF.todayISO()
+        ? `<p class="prescription-stale">这是 ${p.date} 的处方；点击“重新生成处方”可按今天状态更新。</p>`
+        : '';
+      box.innerHTML = staleHtml + errorHtml + renderMarkdownLite(p.aiText);
+      return;
+    }
+
+    if (!aiConfigured || p?.needConfig) {
+      box.innerHTML = `
+        <div class="advice-empty">
+          <span>配置 AI 模型后，可按今天可用时间生成训练安排。</span>
+          <button class="btn primary" type="button" data-prescription-settings>去配置 AI</button>
+        </div>`;
+      return;
+    }
+
+    if (p?.error) {
+      box.innerHTML = `
+        <div class="advice-empty">
+          <span>处方生成失败：${esc(p.error)}</span>
+          <button class="btn primary" type="button" data-prescription-retry>重新尝试</button>
+        </div>`;
+      return;
+    }
+
+    box.innerHTML = `
+      <div class="advice-empty">
+        <span>还没有今日处方。选择可用时长后点击生成，AI 会给出热身、主训练和调整方案。</span>
+      </div>`;
+  }
+
+  function adviceContext(report, extra = {}) {
+    const to = CF.todayISO();
+    const from90 = CF.addDays(to, -89);
+    const agg90 = CF.rangeStats(state.entries, from90, to);
+    const recent = state.entries
+      .filter((e) => e.date >= CF.addDays(to, -27))
+      .sort((a, b) => (a.date < b.date ? 1 : -1))
+      .slice(0, 12)
+      .map(CF.trainingEntryBrief);
+    const prs = CF.prList(state.entries).slice(0, 8);
+    return {
+      当前日期: to,
+      用户目标: state.settings.goalText || '未设置明确目标；请给出保守、可执行的通用安排，并提示如何补充目标。',
+      近90天汇总: CF.statsBrief(agg90, null, { from: from90, to }),
+      近期训练指标: report.metrics,
+      最近记录: recent,
+      主要PR: prs,
+      ...extra,
+    };
+  }
+
+  function advicePrompt(report, trigger) {
+    return JSON.stringify(adviceContext(report, {
+      请求类型: 'post_training_analysis',
+      触发原因: trigger?.reason || 'manual',
+      触发日期: trigger?.date || null,
+    }), null, 1);
+  }
+
+  function prescriptionPrompt(report, options = {}) {
+    return JSON.stringify(adviceContext(report, {
+      请求类型: 'pre_workout_prescription',
+      处方日期: CF.todayISO(),
+      可用分钟: options.minutes || 45,
+      使用场景: '用户即将开始训练，需要一份能在限定时间内直接执行的练前处方。',
+    }), null, 1);
+  }
+
+  function prescriptionSystemPrompt() {
+    return `你是 AIFit 的练前处方教练。用户即将开始训练，需要一份能在限定时间内直接执行的安排。
+
+要求：
+1. 先根据近期训练频率、负荷、休息天数和用户目标，判断今天适合力量、有氧、混合训练、主动恢复还是休息；数据不足时给保守方案。
+2. 若安排训练，严格控制在用户选择的可用分钟内，包含热身、主训练和收尾；力量内容具体到动作、组数、次数、建议重量或 RPE/调整方向，有氧内容给时长和强度。
+3. 优先参考最近训练中的动作和重量，不编造未记录的器械、伤病或设备数据；若建议休息，给出可执行的恢复活动。
+4. 不提供医疗诊断；出现疼痛、眩晕、胸闷等信号时建议停止训练并咨询专业人士。
+5. 使用简短中文 Markdown，固定结构：## 今日决定、## 时间安排、## 替代方案、## 注意。总长度控制在 600 字以内。`;
+  }
+
+  function adviceSystemPrompt() {
+    return `你是 AIFit 的训练决策教练。用户主要通过训练截图和文字汇总数据，可能缺少睡眠、心率变异、实时配速曲线等设备恢复指标。
+
+要求：
+1. 先给“今天/下一次训练”的明确决定：正常练、降量、休息或恢复有氧，不要只复述数据。
+2. 结合用户自然语言目标和当前负荷，给未来 7 天可执行安排；力量建议具体到动作、组数、次数或重量调整方向，有氧建议给时长和强度，不编造没有的数据。
+3. 若数据不足，明确缺什么，并给保守默认方案。
+4. 出现明显负荷骤增、长期停训后恢复、体重快速下降等信号时，优先提示恢复和降量。
+5. 不提供医疗诊断；疼痛、眩晕、胸闷等情况建议停止训练并咨询专业人士。
+6. 使用简短中文 Markdown，固定结构：## 今日判断、## 未来 7 天、## 目标推进、## 注意。总长度控制在 500 字以内。`;
+  }
+
+  async function refreshAdvice(options = {}) {
+    if (state.adviceBusy && !options.force) return;
+    const report = CF.adviceMetrics(state.entries, state.settings);
+    const cfg = aiCfg();
+
+    if (!cfg.apiKey || !cfg.model) {
+      state.adviceBusy = false;
+      state.advice = {
+        ...report,
+        goal: state.settings.goalText || '',
+        loading: false,
+        error: '',
+        needConfig: true,
+        aiText: options.preserveText === false ? '' : (state.advice?.aiText || ''),
+        updatedAt: state.advice?.updatedAt || '',
+      };
+      if (state.tab === 'insights') renderInsights();
+      if (options.manual) {
+        toast('请先配置 AI 模型');
+        switchTab('settings');
+      }
+      return;
+    }
+
+    const requestId = ++state.adviceRequestId;
+    const previousText = options.preserveText === false ? '' : (state.advice?.aiText || '');
+    state.adviceBusy = true;
+    state.advice = {
+      ...report,
+      goal: state.settings.goalText || '',
+      trigger: options.reason || 'manual',
+      loading: true,
+      error: '',
+      needConfig: false,
+      aiText: previousText,
+      updatedAt: state.advice?.updatedAt || '',
+    };
+    if (state.tab === 'insights') renderInsights();
+
+    try {
+      const text = await AI.chatStream(cfg, {
+        system: adviceSystemPrompt(),
+        messages: [{ role: 'user', content: advicePrompt(report, options) }],
+        maxTokens: 2200,
+        effort: 'fast',
+      });
+      if (requestId !== state.adviceRequestId) return;
+      const trimmed = text.trim();
+      if (!trimmed) throw new Error('AI 未返回内容');
+      state.advice.aiText = trimmed;
+      state.advice.updatedAt = new Date().toISOString();
+      state.advice.error = '';
+      save();
+    } catch (e) {
+      if (requestId !== state.adviceRequestId) return;
+      state.advice.error = e?.message || String(e);
+      state.advice.updatedAt = new Date().toISOString();
+      save();
+    } finally {
+      if (requestId === state.adviceRequestId) {
+        state.advice.loading = false;
+        state.adviceBusy = false;
+        if (state.tab === 'insights') renderInsights();
+      }
+    }
+  }
+
+  async function generatePrescription(options = {}) {
+    if (state.prescriptionBusy && !options.force) return;
+    const report = CF.adviceMetrics(state.entries, state.settings);
+    const cfg = aiCfg();
+    const minutes = Number(state.settings.prescriptionMinutes) || 45;
+
+    if (!cfg.apiKey || !cfg.model) {
+      state.prescriptionBusy = false;
+      state.prescription = {
+        date: CF.todayISO(),
+        minutes,
+        loading: false,
+        error: '',
+        needConfig: true,
+        aiText: '',
+        updatedAt: '',
+      };
+      if (state.tab === 'insights') renderInsights();
+      if (options.manual) {
+        toast('请先配置 AI 模型');
+        switchTab('settings');
+      }
+      return;
+    }
+
+    const requestId = ++state.prescriptionRequestId;
+    state.prescriptionBusy = true;
+    state.prescription = {
+      date: CF.todayISO(),
+      minutes,
+      goal: state.settings.goalText || '',
+      loading: true,
+      error: '',
+      needConfig: false,
+      aiText: '',
+      updatedAt: state.prescription?.updatedAt || '',
+    };
+    if (state.tab === 'insights') renderInsights();
+
+    try {
+      const text = await AI.chatStream(cfg, {
+        system: prescriptionSystemPrompt(),
+        messages: [{ role: 'user', content: prescriptionPrompt(report, { minutes }) }],
+        maxTokens: 1800,
+        effort: 'fast',
+      });
+      if (requestId !== state.prescriptionRequestId) return;
+      const trimmed = text.trim();
+      if (!trimmed) throw new Error('AI 未返回内容');
+      state.prescription.aiText = trimmed;
+      state.prescription.updatedAt = new Date().toISOString();
+      state.prescription.error = '';
+      save();
+    } catch (e) {
+      if (requestId !== state.prescriptionRequestId) return;
+      state.prescription.error = e?.message || String(e);
+      state.prescription.updatedAt = new Date().toISOString();
+      save();
+    } finally {
+      if (requestId === state.prescriptionRequestId) {
+        state.prescription.loading = false;
+        state.prescriptionBusy = false;
+        if (state.tab === 'insights') renderInsights();
+      }
+    }
+  }
+
+  function coachSelectedRange() {
+    const to = CF.todayISO();
+    const raw = state.coachDays || 30;
+    if (raw === 'all') {
+      const from = state.entries.reduce((min, e) => (!min || e.date < min ? e.date : min), '');
+      return { from: from || to, to, days: null, all: true };
+    }
+    const days = Number(raw) || 30;
+    return { from: CF.addDays(to, -(days - 1)), to, days, all: false };
+  }
+
   function coachContextOptions(question) {
-    return CF.buildAIContext(
-      state.entries,
-      state.settings,
-      state.period === 'all' ? 92 : Math.max(28, state.period),
-      question,
-    );
+    const range = coachSelectedRange();
+    const contextDays = range.all ? 3650 : range.days;
+    const ctx = CF.buildAIContext(state.entries, state.settings, contextDays, question);
+    const agg = CF.rangeStats(state.entries, range.from, range.to);
+    const prevFrom = range.all ? range.from : CF.addDays(range.from, -range.days);
+    const prevTo = range.all ? range.from : CF.addDays(range.from, -1);
+    const prevAgg = range.all ? null : CF.rangeStats(state.entries, prevFrom, prevTo);
+    ctx['用户选择的数据范围'] = {
+      ...CF.statsBrief(agg, prevAgg, { from: range.from, to: range.to }),
+      范围说明: range.all ? '全部历史记录' : `最近 ${range.days} 天；回答应优先使用该范围，除非用户明确追问更早记录。`,
+    };
+    return ctx;
+  }
+
+  function attachmentLabel(item) {
+    if (item.type === 'stats') return item.title || '统计快照';
+    if (item.type === 'entries') return item.title || `${item.ids?.length || 0} 天记录`;
+    return item.title || '附件';
+  }
+
+  function attachmentContext(item) {
+    if (item.type === 'stats') {
+      return { type: 'stats_snapshot', title: attachmentLabel(item), data: item.payload || {} };
+    }
+    if (item.type === 'entries') {
+      const ids = new Set(item.ids || []);
+      const entries = state.entries
+        .filter((e) => ids.has(e.id))
+        .sort((a, b) => (a.date < b.date ? -1 : 1))
+        .map(CF.trainingEntryBrief);
+      return { type: 'selected_training_entries', title: attachmentLabel(item), entries };
+    }
+    return null;
+  }
+
+  function renderCoachAttachments() {
+    const box = $('#coachAttachments');
+    if (!box) return;
+    const items = state.coachDraftAttachments || [];
+    box.hidden = !items.length;
+    box.innerHTML = items.map((item, index) => `
+      <span class="coach-attachment-chip">
+        <i aria-hidden="true">${item.type === 'stats' ? '📊' : '📝'}</i>
+        ${esc(attachmentLabel(item))}
+        <button type="button" data-attachment-remove="${index}" aria-label="移除附件">×</button>
+      </span>`).join('');
+  }
+
+  function setCoachDraftAttachments(items) {
+    state.coachDraftAttachments = Array.isArray(items) ? items : [];
+    renderCoachAttachments();
+  }
+
+  function askAIWithAttachments(items, prompt = '') {
+    setCoachDraftAttachments(items);
+    switchTab('advice');
+    const input = $('#aiQuestion');
+    if (input) {
+      input.value = prompt;
+      autoGrowCoachInput();
+      setTimeout(() => {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }, 80);
+    }
+    renderCoachAttachments();
+  }
+
+  function askAboutEntries(ids, prompt = '') {
+    const uniqueIds = [...new Set(ids.filter(Boolean))];
+    if (!uniqueIds.length) return;
+    const dates = uniqueIds
+      .map((id) => state.entries.find((e) => e.id === id)?.date)
+      .filter(Boolean)
+      .sort();
+    const title = dates.length === 1
+      ? `${dates[0]} 训练记录`
+      : `${dates.length} 天训练记录`;
+    askAIWithAttachments([{ type: 'entries', title, ids: uniqueIds }], prompt);
+  }
+
+  function askAboutCurrentStats(customPrompt = '') {
+    const { from, to } = periodRange();
+    const agg = CF.rangeStats(state.entries, from, to);
+    const prevAgg = CF.rangeStats(state.entries, CF.addDays(from, -agg.days), CF.addDays(from, -1));
+    const payload = CF.statsBrief(agg, prevAgg, { from, to });
+    const body = CF.bodySeries(state.entries.filter((e) => e.date >= from && e.date <= to));
+    const bodyAll = CF.bodySeries(state.entries);
+    if (bodyAll.length) {
+      const latest = bodyAll[bodyAll.length - 1];
+      payload.身体数据 = {
+        最新体重kg: latest.weight ?? null,
+        最新体脂率: latest.bodyfat ?? null,
+        区间体重变化kg: body.length >= 2 ? CF.round(body[body.length - 1].weight - body[0].weight, 1) : null,
+      };
+    }
+    const prs = CF.prList(state.entries).slice(0, 10);
+    if (prs.length) {
+      payload.主要力量成绩 = prs.map((p) => ({
+        动作: p.exercise,
+        重量kg: p.bestWeight,
+        次数: p.bestReps,
+        估算1RM: p.e1rm ? Math.round(p.e1rm) : null,
+        日期: p.bestDate,
+      }));
+    }
+    const weeks = CF.weeklySeries(state.entries, Math.min(12, Math.ceil(agg.days / 7) + 1), to);
+    if (weeks.length) {
+      payload.周趋势 = weeks.map((w) => ({
+        周起: w.weekStart,
+        次数: w.sessions,
+        容量kg: Math.round(w.tonnage || 0),
+        有氧分钟: Math.round((w.cardioSec || 0) / 60),
+      }));
+    }
+    const title = state.period === 'all' ? '全部统计' : `近 ${agg.days} 天统计`;
+    const tabPrompts = {
+      run: '请重点分析当前周期的有氧训练，包括跑步距离、配速、心率、步频、爬升、热量，以及骑行等其他有氧项目的时长和距离变化，指出有氧能力、疲劳信号与下一次有氧安排。',
+      strength: '请重点分析当前周期的力量容量、组数、肌群结构、PR 和估算 1RM 趋势，给出渐进负荷或减载建议。',
+      body: '请结合当前体重、体脂、训练量和有氧量，分析身体数据变化，并给出下一阶段训练与饮食配合建议。',
+    };
+    const prompt = customPrompt
+      || tabPrompts[state.statsTab]
+      || '请结合这份统计快照，分析当前训练量、有氧能力、力量进展和需要注意的风险，并给出下一阶段可执行建议。';
+    askAIWithAttachments([{ type: 'stats', title, payload }], prompt);
   }
 
   function coachSystemPrompt() {
@@ -1446,15 +2558,21 @@
 6. 不替代医生诊断，不把主观不适直接归因于确定疾病。`;
   }
 
-  function coachQuestionWithContext(question) {
+  function coachQuestionWithContext(question, attachments = []) {
     const ctx = coachContextOptions(question);
     const recall = CF.recallTraining(state.entries, question);
     const relevant = ctx['按问题检索的历史记录'] || [];
-    if (!relevant.length && !recall.facts.length) return question;
+    const attached = (attachments || []).map(attachmentContext).filter(Boolean);
+    const attachedXml = attached.length ? `
+<user_attached_data>
+以下是用户从记录页或统计页明确附加的数据，优先级高于泛化检索；请逐项引用，不要遗漏其中的关键日期和指标。
+${JSON.stringify(attached, null, 1)}
+</user_attached_data>
+` : '';
     return `<training_summary>
 ${JSON.stringify(ctx, null, 1)}
 </training_summary>
-
+${attachedXml}
 <retrieved_facts>
 ${JSON.stringify({ dates: recall.dates, latestSet: recall.latestSet, facts: recall.facts }, null, 1)}
 </retrieved_facts>
@@ -1493,8 +2611,11 @@ ${question}
 
   function coachMessageHTML(msg, index) {
     const role = msg.role === 'user' ? '我' : 'AI 教练';
+    const attachmentHtml = Array.isArray(msg.attachments) && msg.attachments.length
+      ? `<div class="coach-message-attachments">${msg.attachments.map((item) => `<span>${item.type === 'stats' ? '📊' : '📝'} ${esc(attachmentLabel(item))}</span>`).join('')}</div>`
+      : '';
     const body = msg.role === 'user'
-      ? esc(msg.content)
+      ? `${attachmentHtml}${esc(msg.content)}`
       : renderMarkdownLite(msg.content || '');
     const warning = msg.warning ? `<div class="coach-warning">${esc(msg.warning)}</div>` : '';
     const citations = Array.isArray(msg.citations) && msg.citations.length
@@ -1579,6 +2700,7 @@ ${question}
         : '请先在设置中配置模型。';
     }
     renderCoach();
+    renderCoachAttachments();
   }
 
   async function sendCoachMessage(text, options = {}) {
@@ -1601,6 +2723,7 @@ ${question}
     const retryUserIndex = Number.isInteger(options.retryUserIndex) ? options.retryUserIndex : null;
     const retryUser = retryUserIndex != null ? coachMessages[retryUserIndex] : null;
     const question = String((retryUser?.content ?? text) || $('#aiQuestion')?.value || '').trim();
+    const pendingAttachments = retryUserIndex == null ? (state.coachDraftAttachments || []).slice() : [];
     if (!question) {
       $('#aiQuestion')?.focus();
       return;
@@ -1609,7 +2732,13 @@ ${question}
     if (retryUserIndex == null) {
       $('#aiQuestion').value = '';
       autoGrowCoachInput();
-      coachMessages.push({ role: 'user', content: question, ts: new Date().toISOString() });
+      coachMessages.push({
+        role: 'user',
+        content: question,
+        attachments: pendingAttachments.map((item) => ({ type: item.type, title: attachmentLabel(item) })),
+        ts: new Date().toISOString(),
+      });
+      setCoachDraftAttachments([]);
     }
     const assistantIndex = coachMessages.length;
     coachMessages.push({ role: 'assistant', content: '', ts: new Date().toISOString(), pending: true });
@@ -1658,7 +2787,7 @@ ${question}
       const lastMessage = apiMessages[apiMessages.length - 1];
       const userMessage = coachMessages[assistantIndex - 1];
       if (lastMessage?.role === 'user' && userMessage) {
-        const apiContent = coachQuestionWithContext(question);
+        const apiContent = coachQuestionWithContext(question, pendingAttachments);
         userMessage.apiContent = apiContent === question ? '' : apiContent;
         if (userMessage.apiContent) {
           lastMessage.content = apiContent;
@@ -1896,7 +3025,6 @@ ${question}
     }
     renderTrash();
     renderSnapshots();
-    renderQuickFill();
     renderSyncDoctor();
     if (!state.imageDiagnostics) scanImageDiagnostics();
   }
@@ -1926,8 +3054,9 @@ ${question}
 
   // ---------- 导航 ----------
   function renderCurrentView() {
-    if (state.tab === 'log') { renderHero(); renderQuickFill(); renderEntryList(); hydrateImages($('#view-log')); }
+    if (state.tab === 'log') { renderHero(); renderEntryList(); hydrateImages($('#view-log')); }
     if (state.tab === 'stats') renderStats();
+    if (state.tab === 'insights') renderInsights();
     if (state.tab === 'advice') renderAdvice();
     if (state.tab === 'settings') renderSettings();
   }
@@ -1937,26 +3066,63 @@ ${question}
     $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${tab}`));
     document.body.classList.toggle('coach-open', tab === 'advice');
+    document.body.classList.toggle('insights-open', tab === 'insights');
     renderCurrentView();
     syncCoachViewport();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  function isEditableElement(el) {
+    return !!el && (
+      el.tagName === 'TEXTAREA'
+      || el.tagName === 'INPUT'
+      || el.tagName === 'SELECT'
+      || el.isContentEditable
+    );
+  }
+
+  function isCompactTouchLayout() {
+    return !!window.matchMedia
+      && window.matchMedia('(max-width: 820px) and (pointer: coarse)').matches;
+  }
+
   function syncCoachViewport() {
+    const root = document.documentElement;
     const vv = window.visualViewport;
-    const height = vv ? vv.height : window.innerHeight;
-    document.documentElement.style.setProperty('--app-height', `${Math.round(height)}px`);
+    const layoutHeight = root.clientHeight || window.innerHeight;
+    const viewHeight = vv ? vv.height : layoutHeight;
+    const visualTop = vv ? (vv.offsetTop || 0) : 0;
+    const keyboardInset = Math.max(0, layoutHeight - viewHeight - visualTop);
 
-    const active = document.activeElement;
-    const typing = !!active && (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT');
-    const keyboardOpen = state.tab === 'advice'
-      && typing
-      && window.innerHeight - height > 72;
-    document.body.classList.toggle('keyboard-open', keyboardOpen);
+    root.style.setProperty('--app-height', `${Math.round(viewHeight)}px`);
+    root.style.setProperty('--visual-top', `${Math.round(visualTop)}px`);
+    root.style.setProperty('--keyboard-inset', `${Math.round(keyboardInset)}px`);
 
-    if (keyboardOpen) {
+    const typing = isEditableElement(document.activeElement);
+    const inputFocus = typing && isCompactTouchLayout();
+    const coachKeyboardOpen = inputFocus && state.tab === 'advice';
+
+    document.body.classList.toggle('input-focus', inputFocus);
+    document.body.classList.toggle('keyboard-open', coachKeyboardOpen);
+
+    if (coachKeyboardOpen) {
+      requestAnimationFrame(() => scrollCoachToBottom(true));
+      setTimeout(() => scrollCoachToBottom(true), 280);
+    }
+  }
+
+  function handleViewportFocusIn(event) {
+    if (!isEditableElement(event.target)) return;
+    syncCoachViewport();
+    setTimeout(syncCoachViewport, 260);
+    if (state.tab === 'advice') {
       requestAnimationFrame(() => scrollCoachToBottom(true));
     }
+  }
+
+  function handleViewportFocusOut(event) {
+    if (isEditableElement(event.relatedTarget)) return;
+    setTimeout(syncCoachViewport, 120);
   }
 
   function renderTrash() {
@@ -1965,7 +3131,7 @@ ${question}
     const trash = state.trash || [];
     const tombs = Object.entries(state.tombs || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1));
     $('#trashSummary').textContent = trash.length
-      ? `${trash.length} 天记录在本机回收站；删除图片会保留在本机缓存中，恢复记录时仍可查看。`
+      ? `${trash.length} 天记录在本机回收站；相关图片仍保留在当前设备上，恢复记录时可以继续查看。`
       : '回收站为空。删除的日期会先保留在这里，提交同步后其他设备也会按删除标记处理。';
 
     const trashHtml = trash.length ? trash.slice(0, 30).map((e) => {
@@ -2019,7 +3185,7 @@ ${question}
 
     const ok = await askConfirm({
       title: `彻底删除 ${item.date}？`,
-      message: '将删除本机回收站副本和已缓存图片；若之前已经同步删除，远端仓库当前版本也不会保留该日期文件。此操作不可撤销。',
+      message: '将删除本机回收站副本和当前设备保存的图片；若之前已经同步删除，远端仓库当前版本也不会保留该日期文件。此操作不可撤销。',
       okText: '彻底删除',
     });
     if (!ok) return;
@@ -2080,7 +3246,7 @@ ${question}
 
     const ok = await askConfirm({
       title: `恢复 ${formatSnapshotTime(snap.at)} 的快照？`,
-      message: '当前训练记录、删除标记和回收站会被快照内容替换；恢复前会自动再保存一份当前状态，之后仍可恢复。已缓存图片不会被删除。',
+      message: '当前训练记录、删除标记和回收站会被快照内容替换；恢复前会自动再保存一份当前状态，之后仍可恢复。当前设备保存的图片不会被删除。',
       okText: '恢复快照',
       danger: false,
     });
@@ -2101,7 +3267,6 @@ ${question}
     renderHero();
     renderEntryList();
     renderStats();
-    renderQuickFill();
     showUndo('已恢复快照，可撤销本次恢复', () => {
       state.entries = beforeEntries;
       state.tombs = beforeTombs;
@@ -2113,8 +3278,7 @@ ${question}
       renderHero();
       renderEntryList();
       renderStats();
-      renderQuickFill();
-      toast('已撤销快照恢复');
+        toast('已撤销快照恢复');
     }, 10000);
     toast('快照已恢复');
   }
@@ -2124,8 +3288,13 @@ ${question}
     $$('.tab').forEach((b) => b.onclick = () => switchTab(b.dataset.tab));
     $('#trashList')?.addEventListener('click', handleTrashAction);
     $('#snapshotList')?.addEventListener('click', handleSnapshotAction);
-    $('#quickFill')?.addEventListener('click', handleQuickFillClick);
     $('#coachThread')?.addEventListener('click', handleCoachAction);
+    $('#coachAttachments')?.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-attachment-remove]');
+      if (!btn) return;
+      state.coachDraftAttachments.splice(Number(btn.dataset.attachmentRemove), 1);
+      renderCoachAttachments();
+    });
 
     $$('#themeMode [data-theme]').forEach((btn) => {
       btn.onclick = () => {
@@ -2166,25 +3335,34 @@ ${question}
     }
 
     $('#entryDate').value = CF.todayISO();
-    $('#btnToday').onclick = () => { $('#entryDate').value = CF.todayISO(); };
+    $('#btnToday').onclick = () => { $('#entryDate').value = CF.todayISO(); refreshExerciseHints(); };
+    $('#entryDate').addEventListener('change', refreshExerciseHints);
 
     $('#fileInput').onchange = async (ev) => {
       const files = Array.from(ev.target.files || []);
       let added = 0;
+      if (navigator.storage?.persist) {
+        navigator.storage.persist().catch(() => {});
+      }
       for (const f of files) {
         if (!f.type.startsWith('image/')) continue;
         const duplicate = state.draftImages.some((img) => img.name === f.name && img.size === f.size && img.lastModified === f.lastModified);
         if (duplicate) continue;
         const prepared = await prepareImageForStorage(f);
         const id = `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        sessionImageBlobs.set(id, prepared.displayBlob);
+        if (prepared.thumbBlob) sessionImageBlobs.set(`thumb:${id}`, prepared.thumbBlob);
+        if (prepared.uploadBlob) sessionImageBlobs.set(`full:${id}`, prepared.uploadBlob);
         try {
           await imgDB.put(id, prepared.displayBlob, f.name, {
             uploadBlob: prepared.uploadBlob,
             thumbBlob: prepared.thumbBlob,
           });
+          failedPersistentImages.delete(id);
         } catch (dbError) {
           console.warn('图片写入 IndexedDB 失败', dbError);
-          toast('本机图片空间不足，本次仅在当前页面保留预览；请先同步或清理旧截图。');
+          failedPersistentImages.add(id);
+          toast('本机图片空间不足，重启前可预览；请先同步或清理旧截图。');
         }
         state.draftImages.push({
           id,
@@ -2244,12 +3422,14 @@ ${question}
       if (t.classList.contains('ex-input')) {
         d.strength[Number(t.dataset.si)].exercise = t.value;
         d.strength[Number(t.dataset.si)].group = (CF.detectExercise(t.value) || {}).g || '其他';
+        updateExerciseHint(Number(t.dataset.si));
         return;
       }
       if (t.dataset.ci != null && t.dataset.f) {
         const c = d.cardio[Number(t.dataset.ci)];
         const f = t.dataset.f;
         if (f === 'sec') c.sec = parseMmss(t.value);
+        else if (f === 'bestPaceSec') c.bestPaceSec = parseMmss(t.value);
         else if (f === 'kind') c.kind = t.value;
         else c[f] = t.value === '' ? null : Number(t.value);
         if (c.distanceKm && c.sec) c.paceSec = Math.round(c.sec / c.distanceKm);
@@ -2268,7 +3448,7 @@ ${question}
       if (act === 'del-strength') d.strength.splice(Number(b.dataset.si), 1);
       if (act === 'del-cardio') d.cardio.splice(Number(b.dataset.ci), 1);
       if (act === 'add-strength') d.strength.push({ exercise: '平板卧推', group: '胸', items: [{ weight: 60, reps: 8, sets: 4 }], note: '' });
-      if (act === 'add-cardio') d.cardio.push({ kind: '跑步机', distanceKm: null, sec: null, paceSec: null, hrAvg: null, hrMax: null, kcal: null, note: '' });
+      if (act === 'add-cardio') d.cardio.push(CF.normalizeCardio({ kind: '跑步机' }));
       if (act === 'del-image') state.draftImages.splice(Number(b.dataset.i), 1);
       if (act !== 'del-image') structuredTouched = true;
       renderDraft();
@@ -2281,8 +3461,24 @@ ${question}
       const b = ev.target.closest('[data-act]');
       if (!b) return;
       const id = b.dataset.id;
+      if (b.dataset.act === 'toggle-select') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        toggleSelectedEntry(id);
+        return;
+      }
       const entry = state.entries.find((e) => e.id === id);
       if (!entry) return;
+      if (b.dataset.act === 'ai-reprocess') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        await reprocessEntry(id, b);
+        return;
+      }
+      if (b.dataset.act === 'ask-entry') {
+        askAboutEntries([id], '请结合我附加的这一天训练记录，分析完成质量、存在的问题和下一步建议。');
+        return;
+      }
       if (b.dataset.act === 'del-entry') {
         const parts = [];
         if ((entry.strength || []).length) parts.push(`${entry.strength.length} 个力量动作`);
@@ -2374,7 +3570,7 @@ ${question}
     });
     $('#entryList').addEventListener('click', async (ev) => {
       const thumb = ev.target.closest('.thumb');
-      if (!thumb || thumb.classList.contains('missing')) return;
+      if (!thumb) return;
       const box = thumb.closest('[data-images]');
       const index = Number(thumb.dataset.index);
       const entry = box ? state.entries.find((e) => e.id === box.dataset.images) : null;
@@ -2383,6 +3579,10 @@ ${question}
 
       ev.preventDefault();
       ev.stopPropagation();
+      if (thumb.classList.contains('missing')) {
+        toast(image.path ? '当前设备没有原图；可在同步助手中从 GitHub 下载' : '本机图片读取失败；若刚清理过站点数据，需要重新添加该截图');
+        return;
+      }
       toast('正在加载原图…');
       let url = null;
       try {
@@ -2391,13 +3591,178 @@ ${question}
         url = null;
       }
       if (url) openLightbox(url);
-      else toast('原图暂不可用，可先在同步诊断中从远端缓存或重新上传');
+      else toast('当前设备没有原图；可在同步诊断中从 GitHub 下载，或重新添加图片');
+    });
+
+    $('#btnEntrySelect')?.addEventListener('click', () => setEntrySelectMode(true));
+    $('#btnEntryDateFilter')?.addEventListener('click', () => {
+      const range = $('#entryDateRange');
+      if (!range) return;
+      range.hidden = !range.hidden;
+      updateEntryFilterUI();
+      if (!range.hidden) setTimeout(() => $('#entrySearchFrom')?.focus(), 0);
+    });
+    $('#entryTypeChips')?.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-entry-type]');
+      if (!btn) return;
+      state.entryFilter = { ...(state.entryFilter || {}), type: btn.dataset.entryType || 'all' };
+      state.entryLimit = 20;
+      renderEntryList();
+    });
+    const syncEntryFilter = () => {
+      state.entryFilter = {
+        query: $('#entrySearchInput')?.value || '',
+        from: $('#entrySearchFrom')?.value || '',
+        to: $('#entrySearchTo')?.value || '',
+        type: state.entryFilter?.type || 'all',
+      };
+      state.entryLimit = 20;
+      renderEntryList();
+    };
+    $('#entrySearchInput')?.addEventListener('input', syncEntryFilter);
+    $('#entrySearchFrom')?.addEventListener('change', syncEntryFilter);
+    $('#entrySearchTo')?.addEventListener('change', syncEntryFilter);
+    $('#btnEntryFilterReset')?.addEventListener('click', () => {
+      clearEntryFilter();
+      renderEntryList();
+    });
+    $('#btnEntryClearFilter')?.addEventListener('click', () => {
+      clearEntryFilter();
+      renderEntryList();
+    });
+    $('#btnEntryMore')?.addEventListener('click', () => {
+      state.entryLimit = (Number(state.entryLimit) || 20) + 20;
+      renderEntryList();
+    });
+    $('#btnProcessPendingAI')?.addEventListener('click', processPendingEntries);
+    $('#btnEnrichCardio')?.addEventListener('click', processCardioEnrichEntries);
+    $('#btnEntrySelectCancel')?.addEventListener('click', () => setEntrySelectMode(false));
+    $('#btnEntrySelectAll')?.addEventListener('click', () => {
+      const ids = entrySelectableIds();
+      const selected = new Set(state.selectedEntryIds);
+      const allSelected = ids.every((id) => selected.has(id));
+      if (allSelected) ids.forEach((id) => selected.delete(id));
+      else ids.forEach((id) => selected.add(id));
+      state.selectedEntryIds = [...selected];
+      renderEntryList();
+    });
+    $('#btnAskSelectedEntries')?.addEventListener('click', () => {
+      const ids = state.selectedEntryIds.slice();
+      if (!ids.length) {
+        toast('先选择至少一天记录');
+        return;
+      }
+      askAboutEntries(ids, `请分析我附加的 ${ids.length} 天训练记录，总结训练量、主要进步、风险和下阶段安排。`);
+      setEntrySelectMode(false);
     });
 
     // 统计
+    $('#btnStatsAsk')?.addEventListener('click', () => {
+      askAboutCurrentStats($('#statsAiInput')?.value.trim() || '');
+    });
+    $('#statsAiInput')?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
+        ev.preventDefault();
+        askAboutCurrentStats($('#statsAiInput').value.trim());
+      }
+    });
+    $('#statsAiChips')?.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-stats-question]');
+      if (!btn) return;
+      const prompt = btn.dataset.statsQuestion || '';
+      const input = $('#statsAiInput');
+      if (input) input.value = prompt;
+      askAboutCurrentStats(prompt);
+    });
+    $('#statsTabs')?.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-stats-tab]');
+      if (!btn || btn.dataset.statsTab === state.statsTab) return;
+      state.statsTab = btn.dataset.statsTab;
+      renderStats();
+    });
+    $('#view-stats')?.addEventListener('click', (ev) => {
+      const detailEl = ev.target.closest('[data-detail-tab]');
+      if (detailEl) {
+        const tab = detailEl.dataset.detailTab;
+        const target = detailEl.dataset.detailTarget;
+        if (tab && tab !== state.statsTab) {
+          state.statsTab = tab;
+          renderStats();
+        }
+        setTimeout(() => $(target)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+        return;
+      }
+
+      const metricBtn = ev.target.closest('[data-ex-metric]');
+      if (metricBtn && !metricBtn.disabled) {
+        state.exMetric = metricBtn.dataset.exMetric;
+        renderStats();
+        return;
+      }
+
+      const historyRow = ev.target.closest('.ex-history-row');
+      if (historyRow) {
+        const { entryId, date } = historyRow.dataset;
+        switchTab('log');
+        renderEntryList({ openId: entryId || undefined, focusDate: date });
+        return;
+      }
+
+      const prRow = ev.target.closest('[data-exercise-trend]');
+      if (prRow) {
+        const exercise = prRow.dataset.exerciseTrend;
+        state.statsTab = 'strength';
+        state.selectedExercise = exercise;
+        renderStats();
+        setTimeout(() => $('#chartEx')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+        return;
+      }
+
+      const heatClose = ev.target.closest('[data-act="close-heat"]');
+      if (heatClose) {
+        closeHeatDetail();
+        return;
+      }
+
+      const heatOpen = ev.target.closest('[data-act="open-heat-entry"]');
+      if (heatOpen) {
+        const { entryId, date } = heatOpen.dataset;
+        switchTab('log');
+        renderEntryList({ openId: entryId, focusDate: date });
+        return;
+      }
+
+      const heatCell = ev.target.closest('.heat-cell[data-date]');
+      if (heatCell) {
+        selectHeatDay(heatCell.dataset.date);
+      }
+    });
+    $('#view-stats')?.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      const interactive = ev.target.closest?.('[role="button"][data-detail-tab], [role="button"][data-exercise-trend], .heat-cell[data-entry-id]');
+      if (!interactive) return;
+      ev.preventDefault();
+      interactive.click();
+    });
+    document.addEventListener('click', (ev) => {
+      if (!state.heatSelectedDate) return;
+      if (ev.target.closest?.('#heatDayDetail, .heat-cell, button, a, input, select, textarea, summary, [role="button"]')) return;
+      closeHeatDetail();
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && state.heatSelectedDate) closeHeatDetail();
+    });
     $$('#periodChips .chip-btn').forEach((b) => b.onclick = () => {
       state.period = b.dataset.period === 'all' ? 'all' : Number(b.dataset.period);
       $$('#periodChips .chip-btn').forEach((x) => x.classList.toggle('active', x === b));
+      renderStats();
+    });
+    $('#analysisDaysSelect')?.addEventListener('change', (ev) => {
+      state.analysisDays = Number(ev.target.value) || 28;
+      renderAnalysis();
+    });
+    $('#distributionDaysSelect')?.addEventListener('change', (ev) => {
+      state.distributionDays = Number(ev.target.value) || 30;
       renderStats();
     });
     $('#runMetricChips')?.addEventListener('click', (ev) => {
@@ -2406,7 +3771,10 @@ ${question}
       state.runMetric = btn.dataset.runMetric;
       renderStats();
     });
-    $('#exSelect').onchange = () => renderStats();
+    $('#exSelect').onchange = () => {
+      state.selectedExercise = $('#exSelect').value;
+      renderStats();
+    };
     $('#btnSaveWeight').onclick = saveWeightFromForm;
     $('#weightInput')?.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') saveWeightFromForm();
@@ -2434,6 +3802,64 @@ ${question}
       const chip = ev.target.closest('.chip-btn[data-q]');
       if (!chip || coachRunning) return;
       sendCoachMessage(chip.dataset.q);
+    });
+    const initialCoachDays = state.coachDays || 30;
+    $$('#coachRangeChips [data-coach-days]').forEach((btn) => {
+      const value = btn.dataset.coachDays === 'all' ? 'all' : Number(btn.dataset.coachDays);
+      btn.classList.toggle('active', value === initialCoachDays);
+    });
+    $('#coachRangeChips')?.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-coach-days]');
+      if (!btn) return;
+      state.coachDays = btn.dataset.coachDays === 'all' ? 'all' : Number(btn.dataset.coachDays);
+      $$('#coachRangeChips [data-coach-days]').forEach((x) => x.classList.toggle('active', x === btn));
+    });
+    $('#goalChips')?.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-goal-example]');
+      if (!btn) return;
+      const input = $('#goalInput');
+      if (input) {
+        input.value = btn.dataset.goalExample;
+        input.focus();
+      }
+    });
+    $('#btnGoalAnalyze')?.addEventListener('click', () => {
+      state.settings.goalText = $('#goalInput')?.value.trim() || '';
+      save();
+      refreshAdvice({ reason: 'goal', force: true, manual: true, preserveText: false });
+    });
+    $('#btnRefreshAdvice')?.addEventListener('click', () => {
+      state.settings.goalText = $('#goalInput')?.value.trim() || state.settings.goalText || '';
+      save();
+      refreshAdvice({ reason: 'manual', force: true, manual: true, preserveText: false });
+    });
+    $('#adviceAi')?.addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-advice-settings]')) switchTab('settings');
+      if (ev.target.closest('[data-advice-retry]')) {
+        state.settings.goalText = $('#goalInput')?.value.trim() || state.settings.goalText || '';
+        save();
+        refreshAdvice({ reason: 'manual', force: true, manual: true, preserveText: false });
+      }
+    });
+    $('#prescriptionMinutesChips')?.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-minutes]');
+      if (!btn) return;
+      state.settings.prescriptionMinutes = Number(btn.dataset.minutes) || 45;
+      save();
+      renderPrescription(!!(aiCfg().apiKey && aiCfg().model));
+    });
+    $('#btnGeneratePrescription')?.addEventListener('click', () => {
+      state.settings.goalText = $('#goalInput')?.value.trim() || state.settings.goalText || '';
+      save();
+      void generatePrescription({ force: true, manual: true });
+    });
+    $('#prescriptionAi')?.addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-prescription-settings]')) switchTab('settings');
+      if (ev.target.closest('[data-prescription-retry]')) {
+        state.settings.goalText = $('#goalInput')?.value.trim() || state.settings.goalText || '';
+        save();
+        void generatePrescription({ force: true, manual: true });
+      }
     });
     bindLightboxGestures();
 
@@ -2466,6 +3892,7 @@ ${question}
     $('#btnScanImages')?.addEventListener('click', () => { scanImageDiagnostics(); });
     $('#btnRemoteCheck')?.addEventListener('click', () => { scanRemoteDiagnostics(); });
     $('#doctorDetails')?.addEventListener('click', handleDoctorAction);
+    $('#doctorHero')?.addEventListener('click', handleDoctorAction);
 
     $('#btnTestAi').onclick = async () => {
       persistSettings();
@@ -2520,11 +3947,11 @@ ${question}
       download(new Blob([md], { type: 'text/markdown' }), `training-log-${CF.todayISO()}.md`);
     };
     $('#btnExportCsv').onclick = () => {
-      const rows = [['date', 'type', 'name', 'weight', 'reps', 'sets', 'tonnage', 'distance_km', 'duration_sec', 'hr_avg', 'hr_max', 'kcal', 'body_weight', 'bodyfat']];
+      const rows = [['date', 'type', 'name', 'weight', 'reps', 'sets', 'tonnage', 'distance_km', 'duration_sec', 'hr_avg', 'hr_max', 'hr_min', 'cadence_spm', 'elevation_m', 'power_w', 'best_pace_sec', 'kcal', 'extra_metrics', 'body_weight', 'bodyfat']];
       state.entries.forEach((e) => {
-        (e.strength || []).forEach((s) => s.items.forEach((i) => rows.push([e.date, 'strength', s.exercise, i.weight, i.reps, i.sets, i.weight * i.reps * i.sets, '', '', '', '', '', '', ''])));
-        (e.cardio || []).forEach((c) => rows.push([e.date, 'cardio', c.kind, '', '', '', '', c.distanceKm || '', c.sec || '', c.hrAvg || '', c.hrMax || '', c.kcal || '', '', '']));
-        if (e.body && Object.keys(e.body).length) rows.push([e.date, 'body', 'body', '', '', '', '', '', '', '', '', '', e.body.weight || '', e.body.bodyfat || '']);
+        (e.strength || []).forEach((s) => s.items.forEach((i) => rows.push([e.date, 'strength', s.exercise, i.weight, i.reps, i.sets, i.weight * i.reps * i.sets, '', '', '', '', '', '', '', '', '', '', '', '', ''])));
+        (e.cardio || []).forEach((c) => rows.push([e.date, 'cardio', c.kind, '', '', '', '', c.distanceKm || '', c.sec || '', c.hrAvg || '', c.hrMax || '', c.hrMin || '', c.cadenceSpm || '', c.elevationGainM || '', c.powerAvgW || '', c.bestPaceSec || '', c.kcal || '', JSON.stringify(c.extraMetrics || []), '', '']));
+        if (e.body && Object.keys(e.body).length) rows.push([e.date, 'body', 'body', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', e.body.weight || '', e.body.bodyfat || '']);
       });
       const csv = rows.map((r) => r.map((v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v)).join(',')).join('\n');
       download(new Blob(['\ufeff' + csv], { type: 'text/csv' }), `training-data-${CF.todayISO()}.csv`);
@@ -2606,48 +4033,111 @@ ${question}
     };
   }
 
-  async function handleSaveClick() {
-    if (state.aiBusy || saveInFlight) return;
+  function applyLocalTextParse(text, date) {
+    const parsed = CF.parseTrainingText(text, date);
+    const base = emptyDraft(date);
+    state.draft = {
+      ...base,
+      date,
+      strength: parsed.strength || [],
+      cardio: (parsed.cardio || []).map((c) => CF.normalizeCardio(c)),
+      body: parsed.body || {},
+      notes: parsed.notes || [],
+    };
+    lastAIInputText = text;
+    lastAIInputSig = currentInputSignature();
+    structuredTouched = false;
+    renderDraft();
+    $('#aiParseStatus').className = 'status';
+    $('#aiParseStatus').textContent = '未配置 AI，已先用本地规则整理；原始描述会保留。配置视觉模型后可识别截图。';
+  }
+
+  async function confirmAIDate(dateBeforeAI) {
+    const aiDate = $('#entryDate').value;
+    if (!aiDate || Math.abs(dateDiffDays(dateBeforeAI, aiDate)) <= 7) return true;
+    const confirmed = await askConfirm({
+      title: '确认保存日期',
+      message: `AI 识别到的日期是 ${aiDate}，与当前选择的 ${dateBeforeAI} 相差较大。${lastDateEvidence ? `识别依据：${lastDateEvidence}。` : ''}确认按 ${aiDate} 保存？取消后草稿仍保留，可手动修改日期。`,
+      okText: `按 ${aiDate} 保存`,
+      danger: false,
+    });
+    if (confirmed) return true;
+    $('#entryDate').value = dateBeforeAI;
+    if (state.draft) state.draft.date = dateBeforeAI;
+    $('#aiParseStatus').className = 'status';
+    $('#aiParseStatus').textContent = '已暂停保存，请确认日期后再点保存。';
+    return false;
+  }
+
+  async function prepareEntryForSave() {
     const text = ($('#entryText').value || '').trim();
     const hasInput = !!(text || state.draftImages.length);
-    const cfg = aiCfg();
-    const aiReady = !!cfg.model && (!!cfg.apiKey || /localhost|127\.0\.0\.1/.test(cfg.base || ''))
-      && (!state.draftImages.length || cfg.canVision !== false);
-    const sig = currentInputSignature();
-    const needAI = aiReady && hasInput && !structuredTouched
-      && (!hasStructuredDraft() || sig !== lastAIInputSig);
+    if (!hasInput) return 'empty';
 
-    if (needAI) {
-      const dateBeforeAI = $('#entryDate').value || CF.todayISO();
-      const result = await runAIParse();
-      if (result === 'cancelled') return;
-      if (result) {
-        const aiDate = $('#entryDate').value;
-        if (aiDate && Math.abs(dateDiffDays(dateBeforeAI, aiDate)) > 7) {
-          const confirmed = await askConfirm({
-            title: '确认保存日期',
-            message: `AI 识别到的日期是 ${aiDate}，与当前选择的 ${dateBeforeAI} 相差较大。${lastDateEvidence ? `识别依据：${lastDateEvidence}。` : ''}确认按 ${aiDate} 保存？取消后草稿仍保留，可手动修改日期。`,
-            okText: `按 ${aiDate} 保存`,
-            danger: false,
-          });
-          if (!confirmed) {
-            $('#entryDate').value = dateBeforeAI;
-            if (state.draft) state.draft.date = dateBeforeAI;
-            $('#aiParseStatus').className = 'status';
-            $('#aiParseStatus').textContent = '已暂停保存，请确认日期后再点保存。';
-            return;
-          }
-        }
-      }
-      if (!result) {
-        const saveAnyway = await askConfirm({
-          title: 'AI 整理未完成',
-          message: '可以先把文字和截图原样保存，之后再编辑；是否继续？',
-          okText: '原样保存',
-        });
-        if (!saveAnyway) return;
-      }
+    const sig = currentInputSignature();
+    const needsParse = !structuredTouched
+      && (!hasStructuredDraft() || sig !== lastAIInputSig);
+    if (!needsParse) return 'continue';
+
+    const cfg = aiCfg();
+    const aiConfigured = !!cfg.model && (!!cfg.apiKey || /localhost|127\.0\.0\.1/.test(cfg.base || ''));
+    const dateBeforeAI = $('#entryDate').value || CF.todayISO();
+
+    if (state.draftImages.length && (!aiConfigured || cfg.canVision === false)) {
+      const choice = await askConfirm({
+        title: '截图还不能被 AI 整理',
+        message: !aiConfigured
+          ? '当前没有配置支持视觉识别的模型。配置后会先读取截图中的心率、配速、组次等数据；也可以暂时原样保存，之后再补整理。'
+          : '当前模型不支持图片识别。请切换到视觉模型，或暂时原样保存截图和文字。',
+        okText: '去配置 AI',
+        cancelText: '返回修改',
+        tertiaryText: '暂时原样保存',
+        danger: false,
+      });
+      if (choice === 'tertiary') return 'raw';
+      if (choice === true) switchTab('settings');
+      return 'cancel';
     }
+
+    if (!aiConfigured) {
+      if (text) applyLocalTextParse(text, dateBeforeAI);
+      return 'continue';
+    }
+
+    while (true) {
+      const result = await runAIParse();
+      if (result === 'cancelled') return 'cancel';
+      if (result) return (await confirmAIDate(dateBeforeAI)) ? 'continue' : 'cancel';
+
+      const choice = await askConfirm({
+        title: 'AI 整理未完成',
+        message: '可以重试；若现在需要先留存，可暂时原样保存文字和截图，原始内容不会丢，之后仍可重新整理。',
+        okText: '重试 AI',
+        cancelText: '返回修改',
+        tertiaryText: '暂时原样保存',
+        danger: false,
+      });
+      if (choice === 'tertiary') return 'raw';
+      if (choice !== true) return 'cancel';
+    }
+  }
+
+  async function handleSaveClick() {
+    if (state.aiBusy || saveInFlight) return;
+    rawSaveRequested = false;
+    if (state.draftImages.some((img) => failedPersistentImages.has(img.id))) {
+      const keepGoing = await askConfirm({
+        title: '有图片未能写入本机存储',
+        message: '通常是本机图片空间不足。现在保存后，重启应用可能无法查看这些图片；建议先同步或在设置中释放空间。仍要继续保存吗？',
+        okText: '仍要保存',
+        cancelText: '返回处理',
+        danger: false,
+      });
+      if (!keepGoing) return;
+    }
+    const preparation = await prepareEntryForSave();
+    if (preparation === 'cancel' || preparation === 'empty') return;
+    if (preparation === 'raw') rawSaveRequested = true;
 
     saveInFlight = true;
     updateSaveButton('保存中…');
@@ -2655,6 +4145,7 @@ ${question}
       saveEntry();
     } finally {
       saveInFlight = false;
+      rawSaveRequested = false;
       updateSaveButton();
     }
   }
@@ -2671,12 +4162,12 @@ ${question}
     const ready = !!cfg.model && (!!cfg.apiKey || /localhost|127\.0\.0\.1/.test(cfg.base || ''));
     if (!ready) {
       $('#aiParseStatus').className = 'status bad';
-      $('#aiParseStatus').textContent = '未配置 AI Key，将按原文和截图保存。';
+      $('#aiParseStatus').textContent = '请先配置 AI 模型和 API Key。';
       return false;
     }
     if (state.draftImages.length && cfg.canVision === false) {
       $('#aiParseStatus').className = 'status bad';
-      $('#aiParseStatus').textContent = '当前模型不支持图片，将按原文和截图保存。';
+      $('#aiParseStatus').textContent = '当前模型不支持图片，请切换视觉模型。';
       return false;
     }
 
@@ -2700,10 +4191,14 @@ ${question}
       : '正在整理文字记录…';
 
     try {
+      if (state.draftImages.length) {
+        $('#aiParseStatus').textContent = '正在检查并切分长截图，随后交给 AI 识别…';
+      }
+      const images = await prepareImagesForAI(state.draftImages);
       const json = await AI.extractTraining(cfg, {
         text,
         selectedDate: $('#entryDate').value || CF.todayISO(),
-        images: await Promise.all(state.draftImages.map((i) => draftImageDataUrl(i))),
+        images,
       });
       lastDateEvidence = String(json.dateReason || json.dateEvidence || json.dateSource || '').slice(0, 160);
       if (json.empty) throw new Error('没有识别到训练数据，请补充距离、组次或截图');
@@ -2728,8 +4223,195 @@ ${question}
     }
   }
 
+  function aiConfigReadyFor(hasImages) {
+    const cfg = aiCfg();
+    const ready = !!cfg.model && (!!cfg.apiKey || /localhost|127\.0\.0\.1/.test(cfg.base || ''));
+    if (!ready) return { ok: false, cfg, reason: 'no-key' };
+    if (hasImages && cfg.canVision === false) return { ok: false, cfg, reason: 'no-vision' };
+    return { ok: true, cfg };
+  }
+
+  async function reprocessEntry(id, triggerBtn = null, options = {}) {
+    if (state.aiBusy) return false;
+    const enrichMode = !!options.enrich;
+    const entry = state.entries.find((e) => e.id === id && !e.deletedAt);
+    if (!entry) return false;
+
+    const hasImages = !!(entry.images || []).length;
+    const readiness = aiConfigReadyFor(hasImages);
+    if (!readiness.ok) {
+      const goSettings = await askConfirm({
+        title: readiness.reason === 'no-vision' ? '当前模型不支持图片' : '还没有配置 AI',
+        message: readiness.reason === 'no-vision'
+          ? '请切换到支持视觉识别的模型后，再整理这条截图记录。'
+          : '配置模型和 API Key 后，会重新读取原始描述和截图并整理成标准数据。',
+        okText: '去配置 AI',
+        cancelText: '稍后处理',
+        danger: false,
+      });
+      if (goSettings) switchTab('settings');
+      return false;
+    }
+
+    const text = [
+      ...(entry.rawTexts || []),
+      // 兼容没有 rawTexts 的早期“原样保存”记录。
+      ...(!entry.rawTexts?.length ? (entry.notes || []) : []),
+    ].join('\n').trim();
+    if (!text && !hasImages) {
+      toast('这条记录没有可整理的原始文字或截图');
+      return false;
+    }
+
+    const oldButtonText = triggerBtn?.textContent;
+    state.aiBusy = true;
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = '整理中…';
+    }
+    toast(enrichMode ? `正在补全 ${entry.date} 的跑步指标…` : `正在重新整理 ${entry.date} 的记录…`);
+
+    try {
+      let images = [];
+      if (hasImages) {
+        try {
+          images = await prepareImagesForAI(entry.images);
+        } catch (e) {
+          throw new Error('截图不在本机，可先在同步助手中从 GitHub 下载');
+        }
+      }
+
+      const json = await AI.extractTraining(readiness.cfg, {
+        text,
+        selectedDate: entry.date,
+        images,
+        instruction: enrichMode
+          ? '当前是历史跑步指标补全：请仔细检查长截图的顶部汇总、详情和分段页，重点补全最小心率、平均步频、最快配速及设备扩展指标；如截图明确列出逐公里/分段表，也填入 splits；只记录截图中明确存在的数据，不要根据曲线刻度猜测最小值或反推分段。'
+          : '',
+      });
+      if (json.empty) throw new Error('没有识别到可结构化的训练数据');
+
+      const parsed = draftFromAI(json, entry.date);
+      parsed.date = entry.date;
+      if (enrichMode && !parsed.cardio.length) {
+        throw new Error('没有识别到可补全的跑步指标');
+      }
+
+      persistSnapshot(`AI 补整理 ${entry.date} 前`);
+      entry.strength = mergeStrength(entry.strength || [], parsed.strength || []);
+      entry.cardio = mergeCardio(entry.cardio || [], parsed.cardio || []);
+      entry.body = Object.assign({}, entry.body || {}, parsed.body || {});
+      if (parsed.strengthSec && !entry.strengthSec) entry.strengthSec = parsed.strengthSec;
+      entry.notes = [...new Set([...(entry.notes || []), ...(parsed.notes || [])])].slice(0, 12);
+      entry.aiPending = false;
+      entry.aiProcessedAt = new Date().toISOString();
+      if (parsed.cardio.length) entry.cardioEnrichVersion = CF.CARDIO_ENRICH_VERSION;
+      entry.editedAt = entry.aiProcessedAt;
+
+      if (!save()) throw new Error('结构化结果保存失败，本机存储空间可能不足');
+      renderEntryList({ openId: entry.id });
+      hydrateImages($('#view-log'));
+      renderHero();
+      schedulePush();
+      toast(`${entry.date} 已完成 AI 整理`);
+      return true;
+    } catch (e) {
+      console.warn('补整理失败', e);
+      toast(`AI 整理失败：${e.message}`);
+      return false;
+    } finally {
+      state.aiBusy = false;
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = oldButtonText || 'AI 整理';
+      }
+      renderAIBars();
+    }
+  }
+
+  async function processPendingEntries() {
+    if (state.aiBusy) return;
+    const pending = state.entries.filter((e) => e.aiPending && !e.deletedAt);
+    if (!pending.length) return;
+
+    const hasImages = pending.some((e) => (e.images || []).length);
+    const readiness = aiConfigReadyFor(hasImages);
+    if (!readiness.ok) {
+      const goSettings = await askConfirm({
+        title: readiness.reason === 'no-vision' ? '部分记录包含截图' : '先配置 AI',
+        message: readiness.reason === 'no-vision'
+          ? '待整理记录中包含截图，需要支持视觉识别的模型。'
+          : `还有 ${pending.length} 条原文记录待整理，配置 AI 后可逐条处理。`,
+        okText: '去配置 AI',
+        cancelText: '稍后处理',
+        danger: false,
+      });
+      if (goSettings) switchTab('settings');
+      return;
+    }
+
+    const start = await askConfirm({
+      title: `继续整理 ${pending.length} 条记录？`,
+      message: '会按日期逐条调用 AI，并把识别出的组次、配速、心率等合并进原记录；原始描述和截图继续保留。',
+      okText: '开始整理',
+      cancelText: '取消',
+      danger: false,
+    });
+    if (!start) return;
+
+    let done = 0;
+    for (const entry of pending) {
+      const ok = await reprocessEntry(entry.id);
+      if (!ok) break;
+      done += 1;
+    }
+    if (done) toast(`已完成 ${done} 条记录的 AI 整理`);
+    renderEnrichAIBar();
+  }
+
+  async function processCardioEnrichEntries() {
+    if (state.aiBusy) return;
+    const candidates = cardioEnrichCandidates();
+    if (!candidates.length) return;
+
+    const hasImages = candidates.some((e) => (e.images || []).length);
+    const readiness = aiConfigReadyFor(hasImages);
+    if (!readiness.ok) {
+      const goSettings = await askConfirm({
+        title: readiness.reason === 'no-vision' ? '部分记录包含截图' : '先配置 AI',
+        message: readiness.reason === 'no-vision'
+          ? '补全跑步截图指标需要支持视觉识别的模型。'
+          : `还有 ${candidates.length} 条跑步记录可补全指标，配置 AI 后可逐条处理。`,
+        okText: '去配置 AI',
+        cancelText: '稍后处理',
+        danger: false,
+      });
+      if (goSettings) switchTab('settings');
+      return;
+    }
+
+    const start = await askConfirm({
+      title: `分析 ${candidates.length} 条跑步记录？`,
+      message: '会按日期逐条读取截图和原文，只补全缺失的心率、配速、步频和设备扩展指标；已有数字不会被覆盖。',
+      okText: '开始分析',
+      cancelText: '取消',
+      danger: false,
+    });
+    if (!start) return;
+
+    let done = 0;
+    for (const entry of candidates) {
+      const ok = await reprocessEntry(entry.id, null, { enrich: true });
+      if (!ok) break;
+      done += 1;
+    }
+    if (done) toast(`已补全 ${done} 条跑步记录`);
+    renderEnrichAIBar();
+  }
+
   function draftFromAI(json, fallbackDate) {
     const parsed = emptyDraft(fallbackDate || $('#entryDate').value);
+    parsed.aiProcessedAt = new Date().toISOString();
     if (json.date && /^\d{4}-\d{2}-\d{2}$/.test(json.date)) parsed.date = json.date;
     const strengthMinutes = Number(json.strengthMinutes ?? json.strengthMin ?? json.strengthDurationMin ?? json.durationMin);
     const strengthSeconds = Number(json.strengthSec ?? json.strengthDurationSec);
@@ -2757,18 +4439,16 @@ ${question}
         parsed.notes.push(`${s.exercise}：${s.note || '截图中未给重量/次数'}`);
       }
     });
-    (json.cardio || []).forEach((c) => {
-      if (!c.distanceKm && !c.sec && !c.hrAvg) return;
-      parsed.cardio.push({
-        kind: c.kind || '其他有氧',
-        distanceKm: c.distanceKm != null ? Number(c.distanceKm) : null,
-        sec: c.sec != null ? Number(c.sec) : null,
-        paceSec: c.distanceKm && c.sec ? Math.round(c.sec / c.distanceKm) : null,
-        hrAvg: c.hrAvg != null ? Number(c.hrAvg) : null,
-        hrMax: c.hrMax != null ? Number(c.hrMax) : null,
-        kcal: c.kcal != null ? Number(c.kcal) : null,
-        note: c.note || '',
-      });
+    (json.cardio || []).forEach((rawCardio) => {
+      const c = CF.normalizeCardio(rawCardio);
+      const hasMetric = CF.CARDIO_NUMBER_KEYS.some((key) => c[key] != null)
+        || (c.extraMetrics && c.extraMetrics.length)
+        || (c.splits && c.splits.length);
+      if (!hasMetric) return;
+      if (c.paceSec == null && c.distanceKm && c.sec) {
+        c.paceSec = Math.round(c.sec / c.distanceKm);
+      }
+      parsed.cardio.push(c);
     });
     const body = json.body || json.bodydata || {};
     ['weight', 'bodyfat', 'waist'].forEach((k) => {
@@ -2793,7 +4473,7 @@ ${question}
     (add.cardio || []).forEach((c) => {
       const hit = out.cardio.find((x) => x.kind === c.kind);
       if (hit) {
-        ['distanceKm', 'sec', 'paceSec', 'hrAvg', 'hrMax', 'kcal'].forEach((k) => { if (hit[k] == null && c[k] != null) hit[k] = c[k]; });
+        CF.mergeCardioInto(hit, c);
       } else out.cardio.push(c);
     });
     Object.assign(out.body, add.body || {});
@@ -2808,10 +4488,14 @@ ${question}
     d.date = date;
     const typed = ($('#entryText').value || '').trim();
     const textConsumedByAI = lastAIInputText !== null && typed === lastAIInputText;
-    if (typed && !textConsumedByAI && !(d.notes || []).includes(typed)) {
+    if (typed && !textConsumedByAI && !rawSaveRequested && !(d.notes || []).includes(typed)) {
       d.notes = [...(d.notes || []), typed].slice(0, 12);
     }
-    const hasContent = d.strength.length || d.cardio.length || Object.keys(d.body).length || state.draftImages.length || d.notes.length;
+    if (typed && (textConsumedByAI || rawSaveRequested)) {
+      d.rawTexts = [...(d.rawTexts || []), typed].slice(-12);
+    }
+    const hasContent = d.strength.length || d.cardio.length || Object.keys(d.body).length
+      || state.draftImages.length || d.notes.length || (d.rawTexts || []).length;
     if (!hasContent) { toast('内容还是空的'); return false; }
     const images = state.draftImages.map((i) => ({ id: i.id, name: i.name }));
     const beforeEntries = JSON.parse(JSON.stringify(state.entries));
@@ -2831,12 +4515,25 @@ ${question}
       if (state.editingId) target.strengthSec = d.strengthSec ?? null;
       else if (d.strengthSec) target.strengthSec = (Number(target.strengthSec) || 0) + d.strengthSec;
       target.notes = [...new Set([...(target.notes || []), ...(d.notes || [])])].slice(0, 12);
+      target.rawTexts = [...new Set([...(target.rawTexts || []), ...(d.rawTexts || [])])].slice(-12);
       target.images = [...(target.images || []), ...images];
+      if (rawSaveRequested) {
+        target.aiPending = true;
+      } else if (d.aiProcessedAt) {
+        target.aiPending = false;
+        target.aiProcessedAt = d.aiProcessedAt;
+        if ((d.cardio || []).length) target.cardioEnrichVersion = CF.CARDIO_ENRICH_VERSION;
+      }
       target.editedAt = new Date().toISOString();
     } else {
       const created = normalizeEntry({
         date, strengthSec: d.strengthSec, strength: d.strength, cardio: d.cardio,
-        body: d.body, notes: d.notes, images,
+        body: d.body, notes: d.notes, rawTexts: d.rawTexts, images,
+        aiPending: rawSaveRequested,
+        aiProcessedAt: rawSaveRequested ? '' : (d.aiProcessedAt || ''),
+        cardioEnrichVersion: !rawSaveRequested && (d.cardio || []).length && d.aiProcessedAt
+          ? CF.CARDIO_ENRICH_VERSION
+          : 0,
         id: `e-${Date.now()}`, editedAt: new Date().toISOString(),
       });
       savedId = created.id;
@@ -2851,6 +4548,7 @@ ${question}
     state.editingId = null;
     lastAIInputText = null;
     lastAIInputSig = null;
+    rawSaveRequested = false;
     lastDateEvidence = '';
     structuredTouched = false;
     $('#entryText').value = '';
@@ -2858,11 +4556,12 @@ ${question}
     renderDraft();
     updateSaveButton();
     renderHero();
-    renderQuickFill();
+    if (entryFilterActive()) clearEntryFilter();
     renderEntryList({ focusDate: date, openId: savedId });
     hydrateImages($('#view-log'));
     toast(target ? `已合并到 ${date} 的记录` : `已保存到 ${date}`);
     schedulePush();
+    void refreshAdvice({ reason: 'save', date, preserveText: false });
     showUndo(`已保存 ${date}`, () => {
       state.entries = beforeEntries.map((e) => (e.date === date
         ? { ...e, editedAt: new Date().toISOString() }
@@ -2891,7 +4590,7 @@ ${question}
     (b || []).forEach((c) => {
       const hit = out.find((x) => x.kind === c.kind);
       if (hit) {
-        ['distanceKm', 'sec', 'paceSec', 'hrAvg', 'hrMax', 'kcal'].forEach((k) => { if (hit[k] == null && c[k] != null) hit[k] = c[k]; });
+        CF.mergeCardioInto(hit, c);
       } else out.push(JSON.parse(JSON.stringify(c)));
     });
     return out;
@@ -3047,17 +4746,96 @@ ${question}
     });
   }
 
-  async function draftImageDataUrl(item) {
-    if (item.dataUrl) return item.dataUrl;
+  async function draftImageBlob(item) {
+    if (item.dataUrl) return dataURLtoBlob(item.dataUrl);
     const rec = item.id ? await imgDB.get(item.id) : null;
-    let blob = rec?.uploadBlob || rec?.blob;
+    // AI 识别优先使用较高清的本机展示图；同步上传用的 uploadBlob 是压缩副本。
+    let blob = rec?.blob || rec?.uploadBlob;
     if (!blob && item.previewUrl) {
       const res = await fetch(item.previewUrl);
       blob = await res.blob();
     }
+    if (!blob && (item.path || item.id)) {
+      const url = await resolveImageUrl(item);
+      if (url && url.startsWith('blob:')) {
+        const res = await fetch(url);
+        blob = await res.blob();
+      }
+    }
     if (!blob) throw new Error('截图不在本机');
+    return blob;
+  }
+
+  async function draftImageDataUrl(item) {
+    let blob = await draftImageBlob(item);
     if (blob.size > 1.4 * 1024 * 1024) blob = await compressImageForUpload(blob);
     return blobToDataURL(blob);
+  }
+
+  async function sliceImageForAI(blob, imageIndex, imageCount) {
+    const img = await loadImageFromBlob(blob);
+    const width = img.naturalWidth || img.width;
+    const height = img.naturalHeight || img.height;
+    const rects = CF.aiImageSlicePlan(width, height);
+
+    const parts = [];
+    for (const rect of rects) {
+      const canvas = document.createElement('canvas');
+      canvas.width = rect.dw;
+      canvas.height = rect.dh;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(
+        img,
+        rect.sx, rect.sy, rect.sw, rect.sh,
+        0, 0, rect.dw, rect.dh,
+      );
+
+      let sliceBlob = await canvasToImageBlob(canvas, 0.88, 'image/jpeg');
+      if (sliceBlob.size > MAX_UPLOAD_IMAGE_BYTES) {
+        try {
+          sliceBlob = await compressImageForUpload(sliceBlob);
+        } catch (_) { /* 使用当前切片 */ }
+      }
+      const url = await blobToDataURL(sliceBlob);
+      let label = '';
+      if (rects.length > 1) {
+        label = `第 ${imageIndex}/${imageCount} 张原图的第 ${rect.index}/${rect.count} 段（从上到下排列，相邻段有重叠；重叠内容只能统计一次）`;
+      } else if (imageCount > 1) {
+        label = `第 ${imageIndex}/${imageCount} 张截图`;
+      }
+      parts.push({ url, label });
+    }
+    return parts;
+  }
+
+  async function prepareImagesForAI(items) {
+    const refs = items || [];
+    const results = await Promise.allSettled(refs.map(async (item, index) => {
+      const blob = await draftImageBlob(item);
+      return sliceImageForAI(blob, index + 1, refs.length);
+    }));
+
+    const parts = [];
+    let failed = 0;
+    let firstError = null;
+    results.forEach((result) => {
+      if (result.status === 'fulfilled') {
+        parts.push(...result.value);
+      } else {
+        failed += 1;
+        firstError = firstError || result.reason;
+      }
+    });
+
+    if (!parts.length && failed) {
+      throw firstError || new Error('截图读取失败');
+    }
+    if (failed) toast(`${failed} 张截图读取失败，已继续处理其余图片`);
+    return parts;
   }
 
   function dataURLtoBlob(dataUrl) {
@@ -3101,7 +4879,7 @@ ${question}
   }
 
   async function clearSyncedImageCache() {
-    if (!window.indexedDB) { toast('当前环境不支持图片缓存'); return; }
+    if (!window.indexedDB) { toast('当前环境不能保存本机图片'); return; }
     const base = syncCfg().path || 'data/workouts';
     const dirtyDates = new Set(localDirtyDates(base));
     const byId = new Map();
@@ -3119,7 +4897,7 @@ ${question}
     try {
       records = await imgDB.all();
     } catch (e) {
-      toast(`读取图片缓存失败：${e.message}`);
+      toast(`读取本机图片失败：${e.message}`);
       return;
     }
 
@@ -3152,8 +4930,8 @@ ${question}
 
     state.imageDiagnostics = null;
     scanImageDiagnostics();
-    if (deleted) toast(`已清理 ${deleted} 张已同步图片缓存，约释放 ${CF.formatBytes(bytes)}`);
-    else toast(skipped ? '没有可安全清理的图片：未同步或待提交图片已保留' : '本机没有可清理的远端图片缓存');
+    if (deleted) toast(`已释放 ${deleted} 张图片占用的本机空间，约 ${CF.formatBytes(bytes)}`);
+    else toast(skipped ? '没有可释放的图片：未同步或待提交图片已保留' : '本机没有可释放的已同步图片副本');
   }
 
   function collectImageRefs() {
@@ -3211,7 +4989,7 @@ ${question}
 
     const ok = await askConfirm({
       title: '压缩修复历史图片？',
-      message: '将逐张处理本机图片缓存：压缩大图、用压缩图替换重复的高清展示缓存，并补齐列表缩略图。若图片已有远端路径且压缩结果与远端大小明显不同，会标记为待更新，下次提交时覆盖同名文件。当前原图字节不会保留，建议先确认重要图片已同步或导出备份。',
+      message: '将逐张处理当前设备上的图片：压缩大图、用压缩图替换重复的高清展示副本，并补齐列表缩略图。若图片已有远端路径且压缩结果与远端大小明显不同，会标记为待更新，下次提交时覆盖同名文件。当前原图字节不会保留，建议先确认重要图片已同步或导出备份。',
       okText: '开始修复',
       danger: false,
     });
@@ -3227,7 +5005,7 @@ ${question}
     try {
       records = await imgDB.all();
     } catch (e) {
-      if (status) status.textContent = `读取图片缓存失败：${e.message}`;
+      if (status) status.textContent = `读取本机图片失败：${e.message}`;
       if (button) button.disabled = false;
       imageRepairBusy = false;
       return;
@@ -3332,7 +5110,7 @@ ${question}
       if (changed) save();
       state.imageDiagnostics = null;
       scanImageDiagnostics();
-      const summary = `修复完成：处理 ${changed} 张，生成缩略图 ${generatedThumbs} 张，本机展示/上传缓存约减少 ${CF.formatBytes(reclaimedBytes)}${pendingRemote ? `；${pendingRemote} 张将在下次同步时更新远端` : ''}${failed ? `；${failed} 张失败` : ''}。`;
+      const summary = `修复完成：处理 ${changed} 张，生成缩略图 ${generatedThumbs} 张，本机图片占用约减少 ${CF.formatBytes(reclaimedBytes)}${pendingRemote ? `；${pendingRemote} 张将在下次同步时更新远端` : ''}${failed ? `；${failed} 张失败` : ''}。`;
       if (status) status.textContent = summary;
       toast(failed ? `完成，但有 ${failed} 张图片处理失败` : '历史图片修复完成');
     } finally {
@@ -3414,11 +5192,11 @@ ${question}
         legacyPaths,
         localBytes,
         missingLocal: missingAll.length,
-        missingItems: missingAll.slice(0, 5),
+        missingItems: missingAll.slice(0, 200),
         pendingReady: pendingReadyAll.length,
-        pendingItems: pendingReadyAll.slice(0, 5),
+        pendingItems: pendingReadyAll.slice(0, 200),
         uncachedRemote: uncachedRemoteAll.length,
-        remoteItems: uncachedRemoteAll.slice(0, 5),
+        remoteItems: uncachedRemoteAll.slice(0, 200),
         scannedAt: new Date().toISOString(),
       };
     } catch (e) {
@@ -3473,6 +5251,13 @@ ${question}
     const base = CFSync.dayBase(cfg);
     const images = state.imageDiagnostics || {};
     const dirtyDates = localDirtyDates(base);
+    const unsyncedDates = [];
+    const changedDates = [];
+    dirtyDates.forEach((date) => {
+      const path = CFDay.pathFor(base, date);
+      if (state.daySha[path]) changedDates.push(date);
+      else unsyncedDates.push(date);
+    });
     const diagnostics = CF.buildSyncDiagnostics({
       config: cfg,
       sync: {
@@ -3496,8 +5281,24 @@ ${question}
 
     box.hidden = false;
     box.dataset.status = diagnostics.status;
+    const heroModel = doctorHeroModel({
+      images,
+      unsyncedDates,
+      changedDates,
+      remote: state.remoteDiagnostics,
+      syncBusy: state.syncBusy || state.remoteScanBusy || state.imageScanBusy,
+    });
     const summary = $('#doctorSummary');
-    if (summary) summary.textContent = diagnostics.summary;
+    if (summary) summary.textContent = heroModel.title;
+
+    const hero = $('#doctorHero');
+    if (hero) {
+      hero.dataset.tone = heroModel.tone || '';
+      hero.innerHTML = `
+        <p>${esc(heroModel.hint)}</p>
+        ${heroModel.action ? `<button class="mini-btn primary" type="button" data-doctor-action="${esc(heroModel.action.action)}">${esc(heroModel.action.label)}</button>` : ''}
+      `;
+    }
 
     const stats = $('#doctorStats');
     if (stats) {
@@ -3528,6 +5329,8 @@ ${question}
         cfg,
         images,
         dirtyDates,
+        unsyncedDates,
+        changedDates,
         remote: state.remoteDiagnostics,
         remoteBusy: state.remoteScanBusy,
       });
@@ -3567,37 +5370,161 @@ ${question}
       </div>`;
   }
 
-  function doctorDateChips(dates, limit = 8) {
+  function doctorDateChips(dates, limit = 12) {
+    if (!dates.length) return '';
     const shown = dates.slice(0, limit);
-    return `<div class="doctor-date-list">
-      ${shown.map((date) => `<span class="doctor-date-chip">${esc(date)}</span>`).join('')}
-      ${dates.length > shown.length ? `<span class="doctor-date-more">等 ${dates.length} 天</span>` : ''}
-    </div>`;
+    const rest = dates.slice(limit);
+    const chips = (items) => items.map((date) => `<span class="doctor-date-chip">${esc(date)}</span>`).join('');
+    return `<div class="doctor-date-list">${chips(shown)}</div>
+      ${rest.length ? `<details class="doctor-more">
+        <summary>展开其余 ${rest.length} 天</summary>
+        <div class="doctor-date-list doctor-more-body">${chips(rest)}</div>
+      </details>` : ''}`;
   }
 
-  function doctorDateGroup({ tone, title, hint, dates, action }) {
+  function doctorExpandableRows(items, total, renderRow, limit = 5) {
+    if (!items.length) return '';
+    const shown = items.slice(0, limit);
+    const rest = items.slice(limit);
+    let html = shown.map(renderRow).join('');
+    if (rest.length) {
+      html += `<details class="doctor-more">
+        <summary>展开其余 ${rest.length} 项</summary>
+        <div class="doctor-more-body">${rest.map(renderRow).join('')}</div>
+      </details>`;
+    }
+    const unloaded = Math.max(0, (total || items.length) - items.length);
+    if (unloaded) html += `<p class="doctor-detail-note">列表仅展开前 ${items.length} 项，另有 ${unloaded} 项可在同步完成后继续处理。</p>`;
+    return html;
+  }
+
+  function doctorDateGroup({ tone, title, hint, dates, action, open = false }) {
     if (!dates || !dates.length) return '';
-    const actionHtml = action
-      ? `<button class="mini-btn primary" type="button" data-doctor-action="${action.action}">${esc(action.label)}</button>`
-      : '';
-    return `<div class="doctor-detail-group ${tone}">
-      <div class="doctor-detail-head">
-        <strong>${esc(title)}（${dates.length}）</strong>
-        <span>${esc(hint)}</span>
-        ${actionHtml}
-      </div>
-      ${doctorDateChips(dates)}
-    </div>`;
+    return doctorDisclosure({
+      tone,
+      title,
+      count: dates.length,
+      hint,
+      action,
+      open,
+      body: doctorDateChips(dates),
+    });
   }
 
-  function renderDoctorDetails({ images, dirtyDates, remote }) {
+  function doctorDisclosure({ tone = '', title, count = null, hint = '', action = null, body = '', open = false }) {
+    const countHtml = Number.isFinite(count) ? `<em class="doctor-group-count">${count}</em>` : '';
+    const actionHtml = action
+      ? `<div class="doctor-group-actions"><button class="mini-btn primary" type="button" data-doctor-action="${esc(action.action)}">${esc(action.label)}</button></div>`
+      : '';
+    return `<details class="doctor-detail-group ${tone}"${open ? ' open' : ''}>
+      <summary class="doctor-group-summary">
+        <span class="doctor-group-heading"><strong>${esc(title)}</strong>${countHtml}</span>
+        <i class="doctor-chevron" aria-hidden="true"></i>
+      </summary>
+      <div class="doctor-group-body">
+        ${hint ? `<p class="doctor-detail-note">${hint}</p>` : ''}
+        ${actionHtml}
+        ${body}
+      </div>
+    </details>`;
+  }
+
+  function doctorHeroModel({ images, unsyncedDates, changedDates, remote, syncBusy }) {
+    if (syncBusy) {
+      return { title: '正在同步', hint: '同步完成后会自动刷新这里的状态。', action: null };
+    }
+    if ((images.missingLocal || 0) > 0) {
+      return {
+        title: `${images.missingLocal} 张图片需要重新添加`,
+        hint: '训练文字记录仍在；展开明细可查看具体是哪些图片。',
+        action: { action: 'toggle-details', label: '查看图片' },
+        tone: 'error',
+      };
+    }
+    if (remote?.error) {
+      return {
+        title: '暂时没能检查 GitHub 远端',
+        hint: '可以稍后重新检查；本机记录不会因此丢失。',
+        action: { action: 'remote-scan', label: '重新检查' },
+        tone: 'warning',
+      };
+    }
+    if (images.error) {
+      return {
+        title: '图片扫描未完成',
+        hint: '可以重新扫描；训练记录和同步功能仍可使用。',
+        action: { action: 'image-scan', label: '重新扫描' },
+        tone: 'warning',
+      };
+    }
+
+    const diverged = remote?.diverged?.length || 0;
+    const remoteAhead = (remote?.remoteAhead?.length || 0) + (remote?.remoteOnly?.length || 0);
+    const pendingDeletes = remote?.pendingDeletes?.length || 0;
+    const remoteLocalAhead = remote?.localAhead?.length || 0;
+    const pendingImages = images.pendingReady || 0;
+    const localPushCount = remote
+      ? diverged + pendingDeletes + remoteLocalAhead
+      : (unsyncedDates?.length || 0) + (changedDates?.length || 0);
+    const pushCount = localPushCount + pendingImages;
+
+    if (diverged > 0) {
+      return {
+        title: `${diverged} 天记录需要合并后提交`,
+        hint: '这几天在本机和其他设备上都有修改，提交前会先拉取并按更新时间合并。',
+        action: syncReady() ? { action: 'push', label: '合并并提交' } : null,
+        tone: 'warning',
+      };
+    }
+    if (remoteAhead > 0) {
+      return {
+        title: `${remoteAhead} 天有其他设备的更新`,
+        hint: '建议先拉取合并，再继续在本机修改或提交。',
+        action: syncReadable() ? { action: 'pull', label: '拉取合并' } : null,
+        tone: 'warning',
+      };
+    }
+    if (pushCount > 0) {
+      const parts = [];
+      if (localPushCount > 0) parts.push(`${localPushCount} 天记录`);
+      if (pendingImages > 0) parts.push(`${pendingImages} 张图片`);
+      let hint = '提交时会先检查远端版本。';
+      if (localPushCount > 0 && pendingImages > 0) hint = '提交时会先检查远端版本，并自动上传待传图片。';
+      else if (pendingImages > 0) hint = '图片会在提交时自动压缩并上传。';
+      return {
+        title: `${parts.join('、')}等待提交`,
+        hint,
+        action: syncReady() ? { action: 'push', label: '立即提交' } : null,
+        tone: '',
+      };
+    }
+    if ((images.uncachedRemote || 0) > 0) {
+      return {
+        title: `${images.uncachedRemote} 张旧图未保存在当前设备`,
+        hint: '这通常是之前释放过手机空间；记录不受影响，需要查看图片时可展开明细下载。',
+        action: { action: 'toggle-details', label: '按需下载' },
+        tone: '',
+      };
+    }
+    return {
+      title: '暂无需要处理的同步问题',
+      hint: '可以正常记录；需要排查时再展开详细检查结果。',
+      action: null,
+      tone: 'ok',
+    };
+  }
+
+  function renderDoctorDetails({ images, dirtyDates, unsyncedDates, changedDates, remote }) {
     const groups = [];
 
     if (remote?.error) {
-      groups.push(`<div class="doctor-detail-group error">
-        <div class="doctor-detail-head"><strong>远端检查失败</strong></div>
-        <p class="doctor-detail-note">${esc(remote.error)}</p>
-      </div>`);
+      groups.push(doctorDisclosure({
+        tone: 'error',
+        title: '远端检查失败',
+        hint: remote.error,
+        open: true,
+        action: { action: 'remote-scan', label: '重新检查' },
+      }));
     } else if (remote) {
       groups.push(doctorDateGroup({
         tone: 'error',
@@ -3616,7 +5543,7 @@ ${question}
       groups.push(doctorDateGroup({
         tone: 'warning',
         title: '删除待同步',
-        hint: '本机删除已记录墓碑，提交后会删除对应远端日期文件。',
+        hint: '本机删除已记录删除标记，提交后会删除对应远端日期文件。',
         dates: remote.pendingDeletes,
         action: syncReady() ? { action: 'push', label: '提交删除' } : null,
       }));
@@ -3628,69 +5555,76 @@ ${question}
         action: syncReady() ? { action: 'push', label: '提交同步' } : null,
       }));
       if (remote.remoteDays > 0 && !groups.some(Boolean) && !(dirtyDates || []).length) {
-        groups.push(`<div class="doctor-detail-group">
-          <div class="doctor-detail-head"><strong>远端日期状态已核对</strong></div>
-          <p class="doctor-detail-note">远端共有 ${remote.remoteDays} 天记录，未发现明显分叉或待处理删除。</p>
-        </div>`);
+        groups.push(doctorDisclosure({
+          title: '远端日期状态已核对',
+          hint: `远端共有 ${remote.remoteDays} 天记录，未发现明显分叉或待处理删除。`,
+        }));
       }
     }
 
     if (images.error) {
-      groups.push(`<div class="doctor-detail-group error">
-        <div class="doctor-detail-head"><strong>图片扫描失败</strong></div>
-        <p class="doctor-detail-note">${esc(images.error)}</p>
-      </div>`);
+      groups.push(doctorDisclosure({
+        tone: 'error',
+        title: '图片扫描失败',
+        hint: images.error,
+        open: true,
+        action: { action: 'image-scan', label: '重新扫描' },
+      }));
     }
 
     const missingItems = images.missingItems || [];
     if ((images.missingLocal || 0) > 0) {
-      groups.push(`<div class="doctor-detail-group error">
-        <div class="doctor-detail-head">
-          <strong>缺少原图（${images.missingLocal}）</strong>
-          <span>本机和远端路径都不可用，需要重新添加</span>
-        </div>
-        ${missingItems.map((item) => doctorRow(item, 'error', '需重新添加')).join('')}
-        ${images.missingLocal > missingItems.length ? `<p class="doctor-detail-note">另有 ${images.missingLocal - missingItems.length} 张未展开。</p>` : ''}
-      </div>`);
+      groups.push(doctorDisclosure({
+        tone: 'error',
+        title: '缺少原图，需要重新添加',
+        count: images.missingLocal,
+        hint: '本机和远端路径都不可用；文字训练记录仍保留，可在对应日期重新添加图片。',
+        open: true,
+        body: doctorExpandableRows(missingItems, images.missingLocal, (item) => doctorRow(item, 'error', '需重新添加')),
+      }));
     }
 
     const remoteItems = images.remoteItems || [];
     if ((images.uncachedRemote || 0) > 0 && syncReadable()) {
-      groups.push(`<div class="doctor-detail-group">
-        <div class="doctor-detail-head">
-          <strong>可从远端缓存（${images.uncachedRemote}）</strong>
-          <span>旧图或其他设备同步的图片，点击后下载到本机</span>
-        </div>
-        ${remoteItems.map((item) => {
+      groups.push(doctorDisclosure({
+        title: '旧图可从 GitHub 下载',
+        count: images.uncachedRemote,
+        hint: '当前设备没有保存这些图片原件；数量多通常是之前释放过手机空间，不代表还有图片等待上传。',
+        body: doctorExpandableRows(remoteItems, images.uncachedRemote, (item) => {
           const attrs = `data-path="${esc(item.path)}" data-id="${esc(item.id || '')}" data-name="${esc(item.name || '')}"`;
           return doctorRow(item, '', item.legacy ? '旧路径' : '远端', `
-            <button class="mini-btn" type="button" data-doctor-action="cache-image" ${attrs}>缓存</button>
+            <button class="mini-btn" type="button" data-doctor-action="cache-image" ${attrs}>下载</button>
           `);
-        }).join('')}
-        ${images.uncachedRemote > remoteItems.length ? `<p class="doctor-detail-note">另有 ${images.uncachedRemote - remoteItems.length} 张未展开。</p>` : ''}
-      </div>`);
+        }),
+      }));
     }
 
     const pendingItems = images.pendingItems || [];
     if ((images.pendingReady || 0) > 0) {
-      groups.push(`<div class="doctor-detail-group warning">
-        <div class="doctor-detail-head">
-          <strong>本机待上传图片（${images.pendingReady}）</strong>
-          <span>提交训练记录时会自动压缩并上传</span>
-          ${syncReady() ? '<button class="mini-btn primary" type="button" data-doctor-action="push">立即提交</button>' : ''}
-        </div>
-        ${pendingItems.map((item) => doctorRow(item, 'warning', '待上传')).join('')}
-        ${images.pendingReady > pendingItems.length ? `<p class="doctor-detail-note">另有 ${images.pendingReady - pendingItems.length} 张未展开。</p>` : ''}
-      </div>`);
+      groups.push(doctorDisclosure({
+        tone: 'warning',
+        title: '图片等待上传',
+        count: images.pendingReady,
+        hint: '提交训练记录时会自动压缩并上传。',
+        action: syncReady() ? { action: 'push', label: '立即提交' } : null,
+        body: doctorExpandableRows(pendingItems, images.pendingReady, (item) => doctorRow(item, 'warning', '待上传')),
+      }));
     }
 
-    if ((!remote || remote.error) && (dirtyDates || []).length > 0) {
+    if (!remote || remote.error) {
+      groups.push(doctorDateGroup({
+        tone: '',
+        title: '尚未同步的日期',
+        hint: '这些日期还没有远端版本；首次提交会在 GitHub 上创建对应文件。',
+        dates: unsyncedDates || [],
+        action: syncReady() && !(changedDates || []).length ? { action: 'push', label: '提交同步' } : null,
+      }));
       groups.push(doctorDateGroup({
         tone: 'warning',
-        title: '待核对日期',
-        hint: '内容变化或缺少上次同步指纹；提交前会先合并远端。',
-        dates: dirtyDates,
-        action: syncReady() ? { action: 'push', label: '提交同步' } : null,
+        title: '有修改、待合并提交的日期',
+        hint: '内容在最近同步后发生变化；提交前会先拉取并合并远端版本。',
+        dates: changedDates || [],
+        action: syncReady() ? { action: 'push', label: '合并并提交' } : null,
       }));
     }
 
@@ -3714,6 +5648,25 @@ ${question}
       return;
     }
 
+    if (action === 'remote-scan') {
+      scanRemoteDiagnostics();
+      return;
+    }
+
+    if (action === 'image-scan') {
+      scanImageDiagnostics();
+      return;
+    }
+
+    if (action === 'toggle-details') {
+      const advanced = $('#doctorAdvanced');
+      if (advanced) {
+        advanced.open = true;
+        advanced.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+      return;
+    }
+
     if (action === 'cache-image') {
       if (!syncReadable()) {
         toast('先填写 GitHub 仓库信息');
@@ -3726,7 +5679,7 @@ ${question}
       try {
         const url = await resolveImageUrl({ path, id: id || undefined, name });
         if (!url) throw new Error('图片内容为空');
-        toast('已缓存到本机');
+        toast('已下载并保存到本机');
         await scanImageDiagnostics();
       } catch (e) {
         button.disabled = false;
@@ -3888,6 +5841,10 @@ ${question}
       cardio: e.cardio || [],
       body: e.body || {},
       notes: e.notes || [],
+      rawTexts: e.rawTexts || [],
+      aiPending: !!e.aiPending,
+      aiProcessedAt: e.aiProcessedAt || '',
+      cardioEnrichVersion: Number(e.cardioEnrichVersion || 0),
       images: (e.images || []).map((x) => (typeof x === 'string' ? x : {
         id: x.id || '', path: x.path || '', name: x.name || '', sha: x.sha || '',
       })),
@@ -4398,10 +6355,12 @@ ${question}
     window.addEventListener('resize', syncCoachViewport);
     window.visualViewport?.addEventListener('resize', syncCoachViewport);
     window.visualViewport?.addEventListener('scroll', syncCoachViewport);
-    document.addEventListener('focusin', (ev) => {
-      if (ev.target?.id === 'aiQuestion') setTimeout(syncCoachViewport, 260);
-    });
-    document.addEventListener('focusout', () => setTimeout(syncCoachViewport, 120));
+    document.addEventListener('focusin', handleViewportFocusIn);
+    document.addEventListener('focusout', handleViewportFocusOut);
+    if (window.matchMedia) {
+      window.matchMedia('(max-width: 820px) and (pointer: coarse)')
+        .addEventListener?.('change', syncCoachViewport);
+    }
     if (!APK_MODE && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
     }

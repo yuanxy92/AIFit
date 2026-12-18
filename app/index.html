@@ -34,9 +34,36 @@
   }
 })();
 </script>
+<link rel="preload" as="image" href="./img/splash-workout.png" />
 <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
+<div id="appSplash" class="app-splash" aria-label="AIFit 启动语，点击任意位置跳过">
+  <div class="splash-bg" aria-hidden="true"></div>
+  <button class="splash-skip" id="splashSkip" type="button" aria-label="跳过启动动画">跳过</button>
+
+  <div class="splash-text-layer">
+    <div class="splash-copy splash-top">
+      <p class="splash-line" style="--i:0">曾经，我也很焦虑。</p>
+      <p class="splash-line" style="--i:1">怕跟不上 AI 的发展速度，</p>
+      <p class="splash-line" style="--i:2">怕自己被时代淘汰。</p>
+      <p class="splash-transition" style="--i:3">后来，我想明白了：</p>
+    </div>
+
+    <h1 class="splash-title" style="--i:4">练起来<span>。</span></h1>
+
+    <div class="splash-copy splash-bottom">
+      <p class="splash-line" style="--i:6">模型可以不断迭代，</p>
+      <p class="splash-line" style="--i:7">身体也要跟上版本更新。</p>
+      <p class="splash-line" style="--i:8">把更好的身体留给更强的模型。</p>
+    </div>
+  </div>
+
+  <div class="splash-character-layer">
+    <img class="splash-character" src="./img/splash-workout.png" alt="AIFit 运动小人" fetchpriority="high" style="--i:5" />
+  </div>
+</div>
+
 <header class="topbar">
   <div class="brand">
     <img class="logo" src="./icons/icon-192.png" alt="AIFit" />
@@ -47,6 +74,7 @@
 <nav class="tabs" aria-label="主导航">
   <button class="tab active" data-tab="log">记录</button>
   <button class="tab" data-tab="stats">统计</button>
+  <button class="tab" data-tab="insights">建议</button>
   <button class="tab" data-tab="advice">AI 教练</button>
   <button class="tab" data-tab="settings">设置</button>
 </nav>
@@ -74,7 +102,6 @@
       <div id="shotStrip" class="shot-strip"></div>
 
       <textarea id="entryText" rows="2" placeholder="想说点什么就写在这里，比如哪里不舒服、最后一组有没有辅助（可留空）"></textarea>
-      <div class="quick-fill" id="quickFill"></div>
 
       <div id="parsePreview"></div>
 
@@ -82,95 +109,266 @@
         <button class="btn primary wide" id="btnSave">AI 解析并保存</button>
         <button class="btn ghost" id="btnClear">清空</button>
       </div>
-      <p class="tip">写一段文字或选择截图后直接保存，会自动交给 AI 整理；也可以只保存原图和备注。保存后仍可编辑修正。</p>
+      <p class="tip">保存时会先交给 AI 整理成标准训练数据，原始描述和截图仍会保留；AI 不可用时可重试，或显式选择暂时原样保存。</p>
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>最近的记录</h2></div>
+      <div class="card-head">
+        <div class="entry-head-title">
+          <h2>训练记录</h2>
+          <span class="badge" id="entryCountBadge"></span>
+        </div>
+        <button class="mini-btn" id="btnEntrySelect" type="button">选择问 AI</button>
+      </div>
+      <div class="entry-tools">
+        <div class="entry-search-row">
+          <input type="search" id="entrySearchInput" placeholder="搜索动作、有氧、备注、重量或日期" aria-label="搜索训练记录" />
+          <button type="button" class="mini-btn" id="btnEntryDateFilter" aria-expanded="false" aria-controls="entryDateRange">日期</button>
+        </div>
+        <div class="entry-filter-chips" id="entryTypeChips" role="group" aria-label="按记录类型筛选">
+          <button type="button" class="chip-btn active" data-entry-type="all">全部</button>
+          <button type="button" class="chip-btn" data-entry-type="strength">力量</button>
+          <button type="button" class="chip-btn" data-entry-type="cardio">有氧</button>
+          <button type="button" class="chip-btn" data-entry-type="body">身体</button>
+          <button type="button" class="chip-btn" data-entry-type="image">有图</button>
+        </div>
+        <div class="entry-date-range" id="entryDateRange" hidden>
+          <label><span>从</span><input type="date" id="entrySearchFrom" aria-label="开始日期" /></label>
+          <label><span>到</span><input type="date" id="entrySearchTo" aria-label="结束日期" /></label>
+          <button type="button" class="mini-btn" id="btnEntryFilterReset">重置</button>
+        </div>
+      </div>
+      <div class="entry-filter-summary" id="entryFilterSummary" hidden>
+        <span id="entryFilterSummaryText"></span>
+        <button type="button" class="mini-btn" id="btnEntryClearFilter">清除筛选</button>
+      </div>
+      <div class="pending-ai-bar" id="pendingAIBar" hidden>
+        <span id="pendingAICount"></span>
+        <button class="mini-btn primary" id="btnProcessPendingAI" type="button">继续 AI 整理</button>
+      </div>
+      <div class="pending-ai-bar enrich-ai-bar" id="enrichAIBar" hidden>
+        <span id="enrichAICount"></span>
+        <button class="mini-btn" id="btnEnrichCardio" type="button">逐条分析</button>
+      </div>
+      <div class="entry-select-bar" id="entrySelectBar" hidden>
+        <span id="entrySelectCount">已选 0 天</span>
+        <div>
+          <button class="mini-btn" id="btnEntrySelectAll" type="button">全选当前列表</button>
+          <button class="mini-btn primary" id="btnAskSelectedEntries" type="button">问 AI</button>
+          <button class="mini-btn" id="btnEntrySelectCancel" type="button">取消</button>
+        </div>
+      </div>
       <div id="entryList" class="entry-list"></div>
+      <button type="button" class="btn ghost small wide" id="btnEntryMore" hidden></button>
     </div>
   </section>
 
   <!-- 统计 -->
   <section class="view" id="view-stats">
-    <div class="card total-card">
-      <div class="card-head"><h3>累计总览</h3><span class="badge">全部记录</span></div>
-      <div class="total-grid" id="totalGrid"></div>
-      <p class="tip">旧记录缺少结构化力量时长时，按备注中的力量截图时间轴估算；可在编辑记录时修正。</p>
+    <div class="stats-controls">
+      <div class="chips" id="periodChips">
+        <button class="chip-btn" data-period="7">周</button>
+        <button class="chip-btn active" data-period="30">月</button>
+        <button class="chip-btn" data-period="90">90 天</button>
+        <button class="chip-btn" data-period="365">年</button>
+        <button class="chip-btn" data-period="all">全部</button>
+      </div>
+      <div class="stats-tabs" id="statsTabs">
+        <button type="button" class="active" data-stats-tab="overview">总览</button>
+        <button type="button" data-stats-tab="run">有氧</button>
+        <button type="button" data-stats-tab="strength">力量</button>
+        <button type="button" data-stats-tab="body">身体</button>
+      </div>
     </div>
 
-    <div class="chips" id="periodChips">
-      <button class="chip-btn" data-period="7">周</button>
-      <button class="chip-btn active" data-period="30">月</button>
-      <button class="chip-btn" data-period="365">年</button>
-      <button class="chip-btn" data-period="all">全部</button>
+    <div class="card stats-ai-hero">
+      <div class="stats-ai-top">
+        <div>
+          <h3>AI 教练解读</h3>
+          <span class="badge" id="statsAiRange">近 30 天</span>
+        </div>
+        <button class="btn primary small" id="btnStatsAsk" type="button">问 AI</button>
+      </div>
+      <div class="stats-local-summary" id="statsLocalSummary"></div>
+      <div class="stats-suggestions" id="statsAiChips"></div>
+      <details class="stats-ask-details">
+        <summary>自定义问题</summary>
+        <textarea id="statsAiInput" rows="2" placeholder="例如：对比上一周期，我的跑量和力量容量变化合理吗？"></textarea>
+      </details>
     </div>
-    <p class="tip">图表支持鼠标悬停，或在手机上点按/拖动数据点查看明细。</p>
 
-    <div class="kpis" id="kpiGrid"></div>
+    <div class="stats-panel" data-stats-panel="overview">
+      <div class="kpis" id="kpiGrid"></div>
 
-    <div class="card">
-      <div class="card-head"><h3>阶段分析</h3><span class="badge" id="analysisRange">近 28 天</span></div>
-      <div id="analysisBody"></div>
-    </div>
+      <div class="card calendar-card">
+        <div class="card-head"><h3>训练日历</h3><span class="badge" id="heatmapSummary">近 12 周</span></div>
+        <div class="heatmap-scroll">
+          <div class="heat-months" id="heatMonths"></div>
+          <div class="heatmap" id="trainingHeatmap"></div>
+        </div>
+        <div class="heatmap-footer">
+          <span class="heat-range" id="heatRange"></span>
+          <span class="heat-hint">点日期看摘要</span>
+          <div class="heatmap-legend"><span>少</span><i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i><span>多</span></div>
+        </div>
+        <div class="heat-day-detail" id="heatDayDetail" hidden></div>
+      </div>
 
-    <div class="grid-2">
       <div class="card">
-        <h3>训练次数分布</h3>
+        <div class="card-head">
+          <h3>阶段分析</h3>
+          <div class="head-controls">
+            <select id="analysisDaysSelect" aria-label="阶段分析范围">
+              <option value="7">7 天</option>
+              <option value="28" selected>28 天</option>
+              <option value="90">90 天</option>
+            </select>
+            <span class="badge" id="analysisRange">近 28 天</span>
+          </div>
+        </div>
+        <div id="analysisBody"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>训练次数分布</h3>
+          <div class="head-controls">
+            <select id="distributionDaysSelect" aria-label="训练分布范围">
+              <option value="7">7 天</option>
+              <option value="30" selected>30 天</option>
+              <option value="90">90 天</option>
+              <option value="180">半年</option>
+            </select>
+          </div>
+        </div>
+        <div class="chart-legend" id="sessionLegend"></div>
         <div id="chartSessions" class="chart-box"></div>
       </div>
+    </div>
+
+    <div class="stats-panel" data-stats-panel="run" hidden>
+      <div class="card">
+        <div class="card-head run-head">
+          <h3>跑步趋势</h3>
+          <div class="segmented" id="runMetricChips">
+            <button type="button" data-run-metric="pace">配速</button>
+            <button type="button" data-run-metric="hr">心率</button>
+            <button type="button" data-run-metric="duration">时长</button>
+            <button type="button" data-run-metric="efficiency">每搏距离</button>
+          </div>
+        </div>
+        <div class="run-summary" id="runSummary"></div>
+        <div id="chartRun" class="chart-box"></div>
+        <p class="chart-note" id="runChartNote">柱为距离，线为所选指标；点按数据点可看单次明细。</p>
+      </div>
+
+      <div class="card">
+        <h3>有氧分布</h3>
+        <div id="cardioTable" class="table-wrap"></div>
+      </div>
+    </div>
+
+    <div class="stats-panel" data-stats-panel="strength" hidden>
       <div class="card">
         <h3>力量容量分布</h3>
         <div id="chartTonnage" class="chart-box"></div>
       </div>
-    </div>
 
-    <div class="card">
-      <div class="card-head run-head">
-        <h3>跑步趋势</h3>
-        <div class="segmented" id="runMetricChips">
-          <button type="button" data-run-metric="pace">配速</button>
-          <button type="button" data-run-metric="hr">心率</button>
-          <button type="button" data-run-metric="duration">时长</button>
-          <button type="button" data-run-metric="efficiency">每搏距离</button>
+      <div class="card">
+        <div class="card-head"><h3>肌群动作分布</h3><span class="badge">按动作项次</span></div>
+        <div id="groupBars" class="group-bars"></div>
+      </div>
+
+      <div class="card">
+        <h3>力量最好成绩</h3>
+        <div id="prTable" class="table-wrap"></div>
+        <p class="chart-note">点击成绩行可查看动作趋势；估算 1RM 由 Epley 公式计算，仅用于观察趋势。</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head exercise-head">
+          <h3>动作趋势</h3>
+          <select id="exSelect" aria-label="选择动作"></select>
+          <div class="segmented" id="exMetricChips">
+            <button type="button" data-ex-metric="e1rm">1RM</button>
+            <button type="button" data-ex-metric="weight">重量</button>
+            <button type="button" data-ex-metric="reps">次数</button>
+          </div>
         </div>
+        <div id="chartEx" class="chart-box"></div>
+        <div id="exHistory" class="ex-history"></div>
+        <p class="chart-note">纯自重动作显示当次完成总次数；估算值不等于实测极限。</p>
       </div>
-      <div class="run-summary" id="runSummary"></div>
-      <div id="chartRun" class="chart-box"></div>
-      <p class="chart-note" id="runChartNote">柱为距离，线为所选指标；点按数据点可看单次明细。</p>
+    </div>
+
+    <div class="stats-panel" data-stats-panel="body" hidden>
+      <div class="card">
+        <div class="card-head"><h3>体重与体脂</h3></div>
+        <div class="weight-form">
+          <input type="date" id="weightDate" aria-label="体重日期" />
+          <input type="number" id="weightInput" step="0.1" min="20" max="300" placeholder="体重 kg" />
+          <input type="number" id="weightFatInput" step="0.1" min="3" max="70" placeholder="体脂 %（可选）" />
+          <button class="btn primary" id="btnSaveWeight" type="button">记录</button>
+        </div>
+        <div id="chartWeight" class="chart-box"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- AI 建议 -->
+  <section class="view" id="view-insights">
+    <div class="insight-hero card">
+      <div class="insight-hero-text">
+        <h2>AI 训练建议</h2>
+        <p id="adviceHeadline">保存训练或更新目标后，由 AI 结合近期记录生成安排。</p>
+        <span id="adviceUpdated" class="insight-updated"></span>
+      </div>
     </div>
 
     <div class="card">
       <div class="card-head">
-        <h3>体重</h3>
+        <h3>目标与计划</h3>
+        <span class="badge">自然语言</span>
       </div>
-      <div class="weight-form">
-        <input type="date" id="weightDate" aria-label="体重日期" />
-        <input type="number" id="weightInput" step="0.1" min="20" max="300" placeholder="体重 kg" />
-        <input type="number" id="weightFatInput" step="0.1" min="3" max="70" placeholder="体脂 %（可选）" />
-        <button class="btn primary" id="btnSaveWeight">记录</button>
+      <textarea id="goalInput" rows="3" placeholder="例如：12 周后半马跑进 1:50；深蹲稳步到 130kg；每周练 4 次，最近睡眠一般。"></textarea>
+      <div class="goal-chips" id="goalChips">
+        <button type="button" data-goal-example="目标：半马备赛，安全提升有氧耐力。">半马备赛</button>
+        <button type="button" data-goal-example="目标：力量增肌，稳步提升深蹲、硬拉和卧推训练量。">力量增肌</button>
+        <button type="button" data-goal-example="目标：减脂保肌，保留力量训练并控制体重下降速度。">减脂保肌</button>
       </div>
-      <div id="chartWeight" class="chart-box"></div>
+      <button class="btn primary wide" id="btnGoalAnalyze" type="button">保存目标并重新分析</button>
     </div>
 
     <div class="card">
-      <h3>力量最好成绩</h3>
-      <div id="prTable" class="table-wrap"></div>
-      <p class="chart-note">表中“估算 1RM”由最好一组的重量和次数按 Epley 公式计算；自重加负重动作会合并体重折算，仅用于横向比较和观察趋势。</p>
+      <div class="card-head"><h3>近期训练数据</h3><span class="badge" id="adviceRange">近 28 天</span></div>
+      <div class="advice-metrics" id="adviceMetrics"></div>
+      <p class="chart-note">仅汇总已记录的训练次数、时长、容量、距离和体重；疲劳判断与训练安排由 AI 生成。</p>
     </div>
 
-    <div class="card">
-      <h3>有氧分布</h3>
-      <div id="cardioTable" class="table-wrap"></div>
-    </div>
-
-    <div class="card">
+    <div class="card prescription-card">
       <div class="card-head">
-        <h3>动作趋势与估算 1RM</h3>
-        <select id="exSelect" aria-label="选择动作"></select>
+        <h3>练前处方</h3>
+        <span class="badge" id="prescriptionMeta">手动生成</span>
       </div>
-      <div id="chartEx" class="chart-box"></div>
-      <p class="chart-note">有负重记录时按 Epley 公式估算单次最大重量（1RM）；纯自重动作显示当次完成总次数。引体向上等“自重＋负重”动作按体重与额外负重合并折算。估算值只用于观察趋势，不等于实测极限。</p>
+      <p class="chart-note">按今天可用时间，结合目标、近期负荷和上次训练生成可执行安排。</p>
+      <div class="goal-chips" id="prescriptionMinutesChips" aria-label="可用训练时间">
+        <button type="button" data-minutes="30">30 分钟</button>
+        <button type="button" data-minutes="45">45 分钟</button>
+        <button type="button" data-minutes="60">60 分钟</button>
+        <button type="button" data-minutes="90">90 分钟</button>
+      </div>
+      <button class="btn primary wide" id="btnGeneratePrescription" type="button">生成今日训练</button>
+      <div id="prescriptionAi" class="advice-ai prescription-ai"></div>
+    </div>
+
+    <div class="card ai-advice-card">
+      <div class="card-head">
+        <h3>练后分析</h3>
+        <button class="mini-btn" id="btnRefreshAdvice" type="button">重新分析</button>
+      </div>
+      <div id="adviceAi" class="advice-ai">
+        <div class="chart-empty">还没有 AI 建议。保存一条训练，或设置目标后点击“重新分析”。</div>
+      </div>
     </div>
   </section>
 
@@ -192,6 +390,14 @@
       </div>
       <div class="coach-thread" id="coachThread"></div>
       <div class="coach-composer">
+        <div class="coach-range" id="coachRangeChips" aria-label="AI 问答数据范围">
+          <span>数据范围</span>
+          <button type="button" data-coach-days="7">7 天</button>
+          <button type="button" class="active" data-coach-days="30">30 天</button>
+          <button type="button" data-coach-days="90">90 天</button>
+          <button type="button" data-coach-days="all">全部</button>
+        </div>
+        <div class="coach-attachments" id="coachAttachments" hidden></div>
         <textarea id="aiQuestion" rows="2" placeholder="继续追问，例如：把下周安排细化到每天…"></textarea>
         <button class="btn primary" id="btnAI">发送</button>
       </div>
@@ -275,17 +481,25 @@
       <div class="sync-doctor" id="syncDoctor" hidden>
         <div class="doctor-head">
           <div>
-            <strong>同步诊断</strong>
+            <strong>同步助手</strong>
             <span id="doctorSummary">正在检查本机状态…</span>
           </div>
-          <div class="doctor-actions">
-            <button class="mini-btn" id="btnRemoteCheck" type="button">检查远端</button>
-            <button class="mini-btn" id="btnScanImages" type="button">扫描图片</button>
-          </div>
         </div>
-        <div class="doctor-grid" id="doctorStats"></div>
-        <ul class="doctor-list" id="doctorList"></ul>
-        <div class="doctor-details" id="doctorDetails"></div>
+        <div class="doctor-hero" id="doctorHero"></div>
+        <details class="doctor-advanced" id="doctorAdvanced">
+          <summary>查看详细检查结果</summary>
+          <div class="doctor-advanced-body">
+            <div class="doctor-details" id="doctorDetails"></div>
+            <details class="doctor-subdetails">
+              <summary>查看自动检查项</summary>
+              <ul class="doctor-list" id="doctorList"></ul>
+            </details>
+            <div class="doctor-advanced-actions">
+              <button class="mini-btn" id="btnRemoteCheck" type="button">检查远端更新</button>
+              <button class="mini-btn" id="btnScanImages" type="button">重新扫描图片</button>
+            </div>
+          </div>
+        </details>
       </div>
       <p class="tip">合并规则：一天一个文件，按 <code>date</code> 对齐，同一天取后改的那版（<code>updatedAt</code> 较新）；删除会删掉远端那个天文件，仓库历史里仍可找回。提交时会顺带刷新当月的 <code>_index.json</code> 和根 <code>index.json</code>。</p>
     </div>
@@ -310,11 +524,12 @@
       </div>
       <div class="btn-row wrap">
         <button class="btn ghost" id="btnRepairImages">压缩修复历史图片</button>
-        <button class="btn ghost" id="btnClearImageCache">清理已同步图片缓存</button>
+        <button class="btn ghost" id="btnClearImageCache">释放本机图片空间</button>
         <button class="btn ghost" id="btnReseed">重新导入 TRAINING_LOG.md 解析结果</button>
         <button class="btn danger" id="btnReset">清空全部记录</button>
       </div>
       <p class="tip" id="imageRepairStatus">历史大图可在本机重新压缩并生成列表缩略图；已同步图片会在下次提交时更新。</p>
+      <p class="tip">“释放本机图片空间”只删除当前设备上已经同步的原图副本，不会删除训练记录或 GitHub 上的图片；以后需要查看时可重新下载。</p>
       <p class="tip">导出的 Markdown 与仓库里 TRAINING_LOG.md 的写法一致，可以直接贴回仓库继续沿用原来的流程。</p>
     </div>
 
@@ -345,6 +560,7 @@
     <h3 id="confirmTitle">确认操作</h3>
     <p id="confirmMessage" class="tip"></p>
     <div class="btn-row end">
+      <button type="button" class="btn ghost" id="confirmTertiary" hidden></button>
       <button type="button" class="btn ghost" id="confirmCancel">取消</button>
       <button type="button" class="btn danger" id="confirmOk">确认删除</button>
     </div>
@@ -377,5 +593,6 @@
 <script src="./js/sync.js"></script>
 <script src="./seed.js"></script>
 <script src="./js/app.js"></script>
+<script src="./js/splash.js"></script>
 </body>
 </html>

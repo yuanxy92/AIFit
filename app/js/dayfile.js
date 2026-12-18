@@ -50,13 +50,26 @@
       const bits = [];
       if (c.distanceKm != null) bits.push(`${c.distanceKm} km`);
       if (c.sec != null) bits.push(`${Math.round(c.sec / 60)} 分钟`);
+      if (c.paceSec != null && global.CF?.fmtPace) bits.push(`平均配速 ${global.CF.fmtPace(c.paceSec)}`);
+      if (c.bestPaceSec != null && global.CF?.fmtPace) bits.push(`最佳配速 ${global.CF.fmtPace(c.bestPaceSec)}`);
       if (c.hrAvg != null) bits.push(`平均心率 ${c.hrAvg}`);
+      if (c.hrMax != null) bits.push(`最大心率 ${c.hrMax}`);
+      if (c.hrMin != null) bits.push(`最小心率 ${c.hrMin}`);
+      if (c.cadenceSpm != null) bits.push(`步频 ${c.cadenceSpm} spm`);
+      if (c.elevationGainM != null) bits.push(`累计爬升 ${c.elevationGainM} m`);
+      if (c.powerAvgW != null) bits.push(`平均功率 ${c.powerAvgW} W`);
+      (c.extraMetrics || []).forEach((m) => {
+        if (m && m.label && m.value != null) bits.push(`${m.label} ${m.value}${m.unit ? ` ${m.unit}` : ''}`);
+      });
+      if (Array.isArray(c.splits) && c.splits.length) bits.push(`分段 ${c.splits.length} 段`);
+      if (c.kcal != null) bits.push(`${Math.round(c.kcal)} kcal`);
       lines.push(`- ${c.kind}：${bits.join('，')}${c.note ? `（${c.note}）` : ''}`);
     });
     const b = entry.body || {};
     if (b.weight != null) lines.push(`- 体重：${b.weight} kg`);
     if (b.bodyfat != null) lines.push(`- 体脂：${b.bodyfat}%`);
     (entry.notes || []).forEach((n) => lines.push(`- ${n}`));
+    (entry.rawTexts || []).forEach((n) => lines.push(`- 原始描述：${String(n).replace(/\s+/g, ' ')}`));
     return lines;
   };
 
@@ -90,7 +103,7 @@
       sessions.push({
         id: `${date}-cardio`,
         kind: 'cardio',
-        cardio: cardio.map((c) => ({
+        cardio: cardio.map((c) => (global.CF?.normalizeCardio ? global.CF.normalizeCardio(c) : {
           kind: c.kind,
           distanceKm: c.distanceKm != null ? Number(c.distanceKm) : null,
           sec: c.sec != null ? Number(c.sec) : null,
@@ -110,6 +123,10 @@
       sessions,
       body: entry.body || {},
       notes: entry.notes || [],
+      rawTexts: entry.rawTexts || [],
+      aiPending: !!entry.aiPending,
+      aiProcessedAt: entry.aiProcessedAt || '',
+      cardioEnrichVersion: Number(entry.cardioEnrichVersion || 0),
       images: mergeImages(prev && prev.images, entry.images),
       updatedAt: entry.editedAt || new Date().toISOString(),
     };
@@ -142,7 +159,7 @@
         });
       });
       (s.cardio || []).forEach((c) => {
-        cardio.push({
+        cardio.push(global.CF?.normalizeCardio ? global.CF.normalizeCardio(c) : {
           kind: c.kind,
           distanceKm: c.distanceKm != null ? Number(c.distanceKm) : null,
           sec: c.sec != null ? Number(c.sec) : null,
@@ -162,6 +179,12 @@
       cardio,
       body: doc.body || {},
       notes: doc.notes || [],
+      rawTexts: Array.isArray(doc.rawTexts)
+        ? doc.rawTexts
+        : (typeof doc.rawText === 'string' ? [doc.rawText] : []),
+      aiPending: !!doc.aiPending,
+      aiProcessedAt: doc.aiProcessedAt || '',
+      cardioEnrichVersion: Number(doc.cardioEnrichVersion || 0),
       images: Array.isArray(doc.images) ? doc.images : [],
       source: (doc.source && doc.source.heading) || '',
       editedAt: doc.updatedAt || '',

@@ -15,7 +15,7 @@ test('未配置仓库和 Token 时给出错误与警告', () => {
   assert.equal(findCheck(result, 'token').tone, 'warning');
 });
 
-test('待上传图片和待核对天数显示为警告', () => {
+test('待上传图片和待同步天数显示为警告', () => {
   const result = CF.buildSyncDiagnostics({
     config: { owner: 'u', repo: 'r', branch: 'main', path: 'data/workouts', token: 'secret' },
     local: { days: 12, dirtyDays: 3 },
@@ -27,7 +27,7 @@ test('待上传图片和待核对天数显示为警告', () => {
   assert.equal(findCheck(result, 'images').tone, 'warning');
   assert.deepEqual(result.stats, [
     { label: '记录天数', value: 12 },
-    { label: '待核对', value: 3 },
+    { label: '待同步', value: 3 },
     { label: '图片引用', value: 8 },
     { label: '待传图片', value: 2 },
   ]);

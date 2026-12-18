@@ -192,10 +192,18 @@
       const b = stamp(cur);
       if (a > b) { map.set(e.date, e); return; }
       if (a === b) {
+        const aiProcessedAt = [cur.aiProcessedAt, e.aiProcessedAt].filter(Boolean).sort().pop() || '';
         map.set(e.date, {
           ...cur,
           images: unionById(cur.images, e.images),
           notes: [...new Set([...(cur.notes || []), ...(e.notes || [])])].slice(0, 12),
+          rawTexts: [...new Set([...(cur.rawTexts || []), ...(e.rawTexts || [])])].slice(-12),
+          aiProcessedAt,
+          aiPending: !aiProcessedAt && (!!cur.aiPending || !!e.aiPending),
+          cardioEnrichVersion: Math.max(
+            Number(cur.cardioEnrichVersion || 0),
+            Number(e.cardioEnrichVersion || 0),
+          ),
         });
       }
     };

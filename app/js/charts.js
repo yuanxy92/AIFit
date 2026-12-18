@@ -12,7 +12,7 @@
     }
   };
 
-  function niceTicks(min, max, count) {
+  function niceTicks(min, max, count, minStep = 0) {
     if (min === max) { min -= 1; max += 1; }
     const span = max - min;
     const step0 = span / Math.max(1, count);
@@ -21,7 +21,7 @@
     let step;
     if (norm <= 1) step = 1; else if (norm <= 2) step = 2; else if (norm <= 2.5) step = 2.5;
     else if (norm <= 5) step = 5; else step = 10;
-    step *= mag;
+    step = Math.max(step * mag, minStep);
     const lo = Math.floor(min / step) * step;
     const hi = Math.ceil(max / step) * step;
     const ticks = [];
@@ -169,7 +169,7 @@
 
     const min = Math.min(...allY);
     const max = Math.max(...allY);
-    const t = niceTicks(opt.zeroBase ? Math.min(0, min) : min, max, 4);
+    const t = niceTicks(opt.zeroBase ? Math.min(0, min) : min, max, 4, opt.integerY ? 1 : 0);
     const yScale = (v) => {
       if (opt.yInvert) return pad.t + ((v - t.lo) / (t.hi - t.lo)) * ih;
       return pad.t + ih - ((v - t.lo) / (t.hi - t.lo)) * ih;
@@ -264,8 +264,11 @@
     const { w, h, pad, iw, ih } = setup(el, opt.height || 180);
     const data = (opt.data || []).filter(Boolean);
     if (!data.length) { el.innerHTML = '<div class="chart-empty">暂无数据</div>'; return; }
-    const vals = data.map((d) => d.value || 0);
-    const t = niceTicks(0, Math.max(...vals, 1), 4);
+    const valueOf = (d) => Array.isArray(d.segments)
+      ? d.segments.reduce((sum, s) => sum + (Number(s.value) || 0), 0)
+      : (d.value || 0);
+    const vals = data.map(valueOf);
+    const t = niceTicks(0, Math.max(...vals, 1), 4, opt.integerY ? 1 : 0);
     const yScale = (v) => pad.t + ih - ((v - t.lo) / (t.hi - t.lo)) * ih;
     const bw = iw / data.length;
     const barW = Math.min(28, bw * 0.62);
@@ -281,10 +284,24 @@
     const stepL = Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor(iw / 46))));
     data.forEach((d, i) => {
       const cx = pad.l + bw * (i + 0.5);
-      const y = yScale(d.value || 0);
-      const hgt = Math.max(1, pad.t + ih - y);
-      const color = d.color || opt.color || cssColor('--chart-green', '#30d158');
-      svg += `<rect class="bar-shape" data-i="${i}" x="${(cx - barW / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${hgt.toFixed(1)}" rx="4" fill="${color}" opacity="${d.dim ? 0.35 : 0.9}"></rect>`;
+      const x = (cx - barW / 2).toFixed(1);
+      if (Array.isArray(d.segments)) {
+        let acc = 0;
+        d.segments.forEach((seg) => {
+          const value = Number(seg.value) || 0;
+          if (value <= 0) return;
+          const yTop = yScale(acc + value);
+          const yBottom = yScale(acc);
+          const hgt = Math.max(1, yBottom - yTop);
+          svg += `<rect class="bar-shape" data-i="${i}" x="${x}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${hgt.toFixed(1)}" rx="2" fill="${seg.color || opt.color || cssColor('--chart-green', '#30d158')}" opacity="${d.dim ? 0.35 : 0.9}"></rect>`;
+          acc += value;
+        });
+      } else {
+        const y = yScale(d.value || 0);
+        const hgt = Math.max(1, pad.t + ih - y);
+        const color = d.color || opt.color || cssColor('--chart-green', '#30d158');
+        svg += `<rect class="bar-shape" data-i="${i}" x="${x}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${hgt.toFixed(1)}" rx="4" fill="${color}" opacity="${d.dim ? 0.35 : 0.9}"></rect>`;
+      }
       svg += `<rect class="chart-hit" data-i="${i}" x="${(pad.l + bw * i).toFixed(1)}" y="${pad.t}" width="${bw.toFixed(1)}" height="${ih}" rx="6"></rect>`;
       if (i % stepL === 0 || i === data.length - 1) {
         svg += `<text x="${cx}" y="${h - pad.b + 16}" class="axis" text-anchor="middle">${esc(d.label)}</text>`;

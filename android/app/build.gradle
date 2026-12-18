@@ -8,8 +8,8 @@ android {
         applicationId 'com.yuanxy.crossfit'
         minSdk 24
         targetSdk 34
-        versionCode 31
-        versionName '1.5.2'
+        versionCode 38
+        versionName '1.0.0'
     }
 
     compileOptions {
@@ -30,7 +30,7 @@ dependencies {
 // 把 ../app 的静态资源同步进 APK；docs 与本地脚本不打包
 tasks.register('syncWebAssets', Sync) {
     from(rootProject.file('../app')) {
-        exclude 'docs/**', 'serve.py', '启动.command', 'README.md', 'sw.js'
+        exclude 'docs/**', 'serve.py', '启动.command', 'README.md', 'sw.js', 'seed.json'
     }
     into layout.projectDirectory.dir('src/main/assets/www')
 }
