@@ -154,6 +154,7 @@
             weight: Number(st.weight) || 0,
             reps: Number(st.reps) || 0,
             sets: Number(st.sets) || 0,
+            note: st.note || '',
           })),
           note: ex.note || '',
         });

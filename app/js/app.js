@@ -454,7 +454,7 @@
     });
     if (!info || !info.last) return '';
     const lastItems = info.last.items || [];
-    const shown = lastItems.slice(0, 4).map((it) => formatExerciseSet(it.weight, it.reps, it.sets));
+    const shown = lastItems.slice(0, 4).map((it) => formatExerciseSet(it.weight, it.reps, it.sets, { exercise: s.exercise }));
     if (lastItems.length > shown.length) shown.push('…');
     const bestBits = [];
     if (info.best) {
@@ -479,6 +479,30 @@
     $$('#parsePreview [data-ex-hint]').forEach((el) => updateExerciseHint(Number(el.dataset.exHint)));
   }
 
+  function updateSetLoadUi(si, ii) {
+    const d = state.draft;
+    const s = d && d.strength ? d.strength[si] : null;
+    const it = s && s.items ? s.items[ii] : null;
+    if (!s || !it) return;
+    const bw = CF.isBodyweightExercise(s.exercise);
+    const w = Number(it.weight) || 0;
+    const kind = $(`#parsePreview [data-load-kind="${si}:${ii}"]`);
+    const unit = $(`#parsePreview [data-load-unit="${si}:${ii}"]`);
+    if (kind) {
+      kind.hidden = !(bw && w > 0);
+      kind.textContent = bw && w > 0 ? '自重 +' : '';
+    }
+    if (unit) unit.textContent = bw ? (w > 0 ? 'kg ×' : 'kg 自重 ×') : 'kg ×';
+    const input = $(`#parsePreview [data-si="${si}"][data-ii="${ii}"][data-f="weight"]`);
+    if (input) input.title = bw ? '自重填 0；负重填额外 kg' : '重量 kg（自重填 0）';
+  }
+
+  function updateStrengthLoadUi(si) {
+    const s = state.draft && state.draft.strength ? state.draft.strength[si] : null;
+    if (!s || !s.items) return;
+    s.items.forEach((_, ii) => updateSetLoadUi(si, ii));
+  }
+
   function renderDraft() {
     const d = state.draft;
     const box = $('#parsePreview');
@@ -501,9 +525,12 @@
         html += `<div class="draft-ex">
           <div class="drow"><input class="ex-input" data-si="${si}" value="${esc(s.exercise)}" list="exList" /><div class="drow-sets">`;
         s.items.forEach((it, ii) => {
+          const bw = CF.isBodyweightExercise(s.exercise);
+          const w = Number(it.weight) || 0;
           html += `<span class="set-group">
-            <input type="number" step="0.5" min="0" data-si="${si}" data-ii="${ii}" data-f="weight" value="${it.weight}" title="重量 kg（自重填 0）" />
-            <span class="x">kg ×</span>
+            <span class="x load-kind" data-load-kind="${si}:${ii}"${bw && w > 0 ? '' : ' hidden'}>自重 +</span>
+            <input type="number" step="0.5" min="0" data-si="${si}" data-ii="${ii}" data-f="weight" value="${it.weight}" title="${bw ? '自重填 0；负重填额外 kg' : '重量 kg（自重填 0）'}" />
+            <span class="x" data-load-unit="${si}:${ii}">${bw ? (w > 0 ? 'kg ×' : 'kg 自重 ×') : 'kg ×'}</span>
             <input type="number" min="1" data-si="${si}" data-ii="${ii}" data-f="reps" value="${it.reps}" title="次数" />
             <span class="x">次 ×</span>
             <input type="number" min="1" data-si="${si}" data-ii="${ii}" data-f="sets" value="${it.sets}" title="组数" />
@@ -763,7 +790,7 @@
       if (s.note) push('备注', s.note);
       (s.items || []).forEach((it) => {
         if (it.note) push('备注', it.note);
-        if (it.weight || it.reps || it.sets) push('组次', formatExerciseSet(it.weight, it.reps, it.sets));
+        if (it.weight || it.reps || it.sets) push('组次', formatExerciseSet(it.weight, it.reps, it.sets, { exercise: s.exercise }));
       });
     });
     (e.cardio || []).forEach((c) => {
@@ -881,7 +908,10 @@
       html += '<table class="mini-table"><thead><tr><th>动作</th><th>组次</th><th>容量</th></tr></thead><tbody>';
       e.strength.forEach((s) => {
         const ton = s.items.reduce((a, i) => a + i.weight * i.reps * i.sets, 0);
-        const txt = s.items.map((i) => (i.weight ? `${i.weight}×${i.reps}×${i.sets}` : `${i.reps}×${i.sets}`)).join('，');
+        const txt = s.items.map((i) => {
+          const load = CF.formatLoadText(i.weight, s.exercise, { unit: false, compact: true, fallback: '' });
+          return `${load ? `${load}×` : ''}${i.reps}×${i.sets}`;
+        }).join('，');
         html += `<tr><td>${esc(s.exercise)}</td><td>${txt}</td><td>${ton ? Math.round(ton) + ' kg' : '—'}</td></tr>`;
       });
       html += '</tbody></table>';
@@ -966,12 +996,11 @@
     return html;
   }
 
-  function formatExerciseSet(weight, reps, sets, { includeSets = true, includeUnit = true } = {}) {
+  function formatExerciseSet(weight, reps, sets, { includeSets = true, includeUnit = true, exercise = '', fallback = '自重' } = {}) {
     const w = Number(weight) || 0;
     const r = Number(reps) || 0;
     const s = Number(sets) || 0;
-    const weightText = Number.isInteger(w) ? w : w.toFixed(1);
-    const load = w > 0 ? `${weightText}${includeUnit ? ' kg' : ''}` : '自重';
+    const load = CF.formatLoadText(w, exercise, { unit: includeUnit, fallback });
     let text = r ? `${load} × ${r}` : load;
     if (includeSets && s > 1) text += ` × ${s}组`;
     return text;
@@ -1795,7 +1824,7 @@
           ${recentSets.map((p) => `
             <button type="button" class="ex-history-row" data-entry-id="${esc(p.id || '')}" data-date="${esc(p.date)}" title="查看 ${p.date} 的训练记录">
               <span class="ex-history-date">${p.date.slice(5)}</span>
-              <span class="ex-history-set">${esc(formatExerciseSet(p.topWeight, p.topReps, p.topSets))}</span>
+              <span class="ex-history-set">${esc(formatExerciseSet(p.topWeight, p.topReps, p.topSets, { exercise: cur }))}</span>
               <span class="ex-history-meta">${p.repsTotal ? `${p.repsTotal} 次` : ''}${p.e1rm ? ` · E1 ${Math.round(p.e1rm)}` : ''}</span>
             </button>`).join('')}
         </div>` : '';
@@ -1926,9 +1955,9 @@
       <table class="mini-table pr-table"><thead><tr><th>动作</th><th>最大组</th><th>估算组</th><th>1RM kg</th><th>次数</th></tr></thead><tbody>
       ${prs.map((p) => {
         const maxText = p.topWeight
-          ? formatExerciseSet(p.topWeight, p.topReps, p.topSets, { includeUnit: false })
-          : (p.bestReps ? formatExerciseSet(0, p.bestReps, 0) : '—');
-        const e1Text = p.bestReps ? formatExerciseSet(p.bestWeight, p.bestReps, 0, { includeUnit: false }) : '—';
+          ? formatExerciseSet(p.topWeight, p.topReps, p.topSets, { includeUnit: false, exercise: p.exercise })
+          : (p.bestReps ? formatExerciseSet(0, p.bestReps, 0, { exercise: p.exercise }) : '—');
+        const e1Text = p.bestReps ? formatExerciseSet(p.bestWeight, p.bestReps, 0, { includeUnit: false, exercise: p.exercise }) : '—';
         const maxDate = p.topDate || (!p.topWeight ? p.bestDate : null);
         const e1Date = p.bestDate && p.bestDate !== maxDate ? p.bestDate : null;
         const dateHint = (date, prefix = '') => date
@@ -3419,11 +3448,13 @@ ${question}
       if (t.dataset.si != null && t.dataset.f && t.dataset.ii != null) {
         const it = d.strength[Number(t.dataset.si)].items[Number(t.dataset.ii)];
         it[t.dataset.f] = Number(t.value) || 0;
+        if (t.dataset.f === 'weight') updateSetLoadUi(Number(t.dataset.si), Number(t.dataset.ii));
         return;
       }
       if (t.classList.contains('ex-input')) {
         d.strength[Number(t.dataset.si)].exercise = t.value;
         d.strength[Number(t.dataset.si)].group = (CF.detectExercise(t.value) || {}).g || '其他';
+        updateStrengthLoadUi(Number(t.dataset.si));
         updateExerciseHint(Number(t.dataset.si));
         return;
       }

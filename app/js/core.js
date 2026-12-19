@@ -126,6 +126,38 @@
     return null;
   };
 
+  // 可自重、也可额外加负重的动作：weight 0 表示纯自重，>0 表示自重之外额外负重
+  const BODYWEIGHT_CAPABLE = new Set([
+    '引体向上', '负重引体', '对握引体', '双杠臂屈伸', '俯卧撑', '平板支撑', '卷腹',
+  ]);
+
+  CF.isBodyweightExercise = function (name) {
+    const raw = String(name || '').trim();
+    if (!raw) return false;
+    const ex = CF.detectExercise(raw);
+    return BODYWEIGHT_CAPABLE.has(ex ? ex.n : raw);
+  };
+
+  CF.formatLoadText = function (weight, exercise, options = {}) {
+    const w = Number(weight) || 0;
+    const unit = options.unit === false ? '' : ' kg';
+    const num = Number.isInteger(w) ? String(w) : String(round(w, 1));
+    if (CF.isBodyweightExercise(exercise)) {
+      if (w > 0) return options.compact ? `自重+${num}${unit}` : `自重 + ${num}${unit}`;
+      return '自重';
+    }
+    if (w > 0) return `${num}${unit}`;
+    return options.fallback != null ? options.fallback : '自重';
+  };
+
+  CF.formatSetBrief = function (item, exercise) {
+    const it = item || {};
+    const w = Number(it.weight) || 0;
+    const bw = CF.isBodyweightExercise(exercise);
+    if (bw) return `${w > 0 ? `自重+${round(w, 1)}kg` : '自重'}×${it.reps}×${it.sets}`;
+    return w ? `${round(w, 1)}kg×${it.reps}×${it.sets}` : `${it.reps}×${it.sets}`;
+  };
+
   CF.CARDIO = [
     { k: '户外跑', al: ['户外跑', '户外慢跑', '户外跑步', '路跑', '跑山'] },
     { k: '跑步机', al: ['跑步机', '室内跑', 'treadmill'] },
@@ -1095,7 +1127,11 @@
       if (e.strength && e.strength.length) {
         lines.push('**力量训练**', '');
         e.strength.forEach((s) => {
-          const parts = s.items.map((it) => (it.weight ? `${it.weight} kg × ${it.reps} × ${it.sets}` : `${it.reps} 次 × ${it.sets} 组`));
+          const parts = s.items.map((it) => {
+            const w = Number(it.weight) || 0;
+            if (CF.isBodyweightExercise(s.exercise)) return `${CF.formatLoadText(w, s.exercise)} × ${it.reps} × ${it.sets}`;
+            return w ? `${w} kg × ${it.reps} × ${it.sets}` : `${it.reps} 次 × ${it.sets} 组`;
+          });
           const tonnage = s.items.reduce((a, it) => a + (it.weight || 0) * it.reps * it.sets, 0);
           const reps = s.items.reduce((a, it) => a + it.reps * it.sets, 0);
           lines.push(`- ${s.exercise}：${parts.join('，')}，共 ${reps} 次${tonnage ? `，训练量 ${Math.round(tonnage)} kg` : ''}。`);
@@ -1154,7 +1190,7 @@
       力量时长为截图估算: dayStats.strengthSecEstimated || undefined,
       力量: (e.strength || []).map((s) => ({
         动作: s.exercise,
-        组次: (s.items || []).map((i) => (i.weight ? `${i.weight}kg×${i.reps}×${i.sets}` : `${i.reps}×${i.sets}`)),
+        组次: (s.items || []).map((i) => CF.formatSetBrief(i, s.exercise)),
       })),
       有氧: (e.cardio || []).map((c) => ({
         项目: c.kind,
@@ -1726,7 +1762,7 @@
       date: e.date,
       strength: (e.strength || []).map((s) => ({
         exercise: s.exercise,
-        sets: (s.items || []).map((i) => (i.weight ? `${i.weight}kg×${i.reps}×${i.sets}` : `${i.reps}×${i.sets}`)),
+        sets: (s.items || []).map((i) => CF.formatSetBrief(i, s.exercise)),
       })),
       cardio: (e.cardio || []).map((c) => ({
         kind: c.kind,

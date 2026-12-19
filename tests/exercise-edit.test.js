@@ -3,6 +3,40 @@ const assert = require('node:assert/strict');
 
 global.window = global;
 const CF = require('../app/js/core.js');
+require('../app/js/dayfile.js');
+
+test('可自重动作区分纯自重与额外负重', () => {
+  assert.equal(CF.isBodyweightExercise('双杠臂屈伸'), true);
+  assert.equal(CF.isBodyweightExercise('引体向上'), true);
+  assert.equal(CF.isBodyweightExercise('负重引体'), true);
+  assert.equal(CF.isBodyweightExercise('双杠臂屈伸 + 负重'), true);
+  assert.equal(CF.isBodyweightExercise('绳索臂屈伸'), false);
+  assert.equal(CF.isBodyweightExercise('俯身哑铃飞鸟'), false);
+  assert.equal(CF.formatLoadText(0, '双杠臂屈伸'), '自重');
+  assert.equal(CF.formatLoadText(10, '双杠臂屈伸'), '自重 + 10 kg');
+  assert.equal(CF.formatLoadText(10, '双杠臂屈伸', { compact: true, unit: false }), '自重+10');
+  assert.equal(CF.formatLoadText(7.5, '俯身哑铃飞鸟'), '7.5 kg');
+  assert.equal(CF.formatSetBrief({ weight: 0, reps: 12, sets: 4 }, '双杠臂屈伸'), '自重×12×4');
+  assert.equal(CF.formatSetBrief({ weight: 10, reps: 6, sets: 3 }, '引体向上'), '自重+10kg×6×3');
+});
+
+test('日文件读入保留每组备注，不因编辑同步丢失', () => {
+  const entry = {
+    date: '2026-12-19',
+    strength: [{
+      exercise: '引体向上',
+      group: '背',
+      items: [{ weight: 0, reps: 6, sets: 5, note: '换用多种握法/姿势完成' }],
+      note: '前两项训练后神经消耗较大',
+    }],
+    cardio: [],
+  };
+  const doc = CFDay.entryToDoc(entry);
+  const back = CFDay.docToEntry(doc);
+  assert.equal(back.strength[0].items[0].note, '换用多种握法/姿势完成');
+  assert.equal(back.strength[0].items[0].weight, 0);
+  assert.equal(back.strength[0].note, '前两项训练后神经消耗较大');
+});
 
 test('动作识别区分双杠臂屈伸、绳索臂屈伸和俯身哑铃飞鸟', () => {
   assert.equal(CF.detectExercise('双杠臂屈伸').n, '双杠臂屈伸');
