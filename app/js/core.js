@@ -76,7 +76,9 @@
     { n: '平板卧推', g: '胸', al: ['平板卧推', '杠铃平板卧推', '平板推胸', '卧推', 'bench press', 'bench'] },
     { n: '上斜卧推', g: '胸', al: ['上斜卧推', '上斜杠铃卧推', '上斜哑铃卧推', '上斜推胸', '上斜'] },
     { n: '窄距卧推', g: '胸', al: ['窄距卧推'] },
-    { n: '器械夹胸', g: '胸', al: ['夹胸', '飞鸟', '蝴蝶机'] },
+    { n: '器械夹胸', g: '胸', al: ['器械夹胸', '夹胸', '蝴蝶机', 'pec deck'] },
+    { n: '哑铃飞鸟', g: '胸', al: ['哑铃飞鸟', '平板哑铃飞鸟', '平板飞鸟'] },
+    { n: '俯身哑铃飞鸟', g: '肩', al: ['俯身哑铃飞鸟', '俯卧哑铃飞鸟', '俯身飞鸟', '反向飞鸟', 'rear delt fly'] },
     { n: '俯卧撑', g: '胸', al: ['俯卧撑', 'push-up', 'pushup'] },
     { n: '深蹲', g: '腿', al: ['杠铃深蹲', '深蹲', 'squat'] },
     { n: '前蹲', g: '腿', al: ['前蹲', 'front squat'] },
@@ -100,7 +102,8 @@
     { n: '哑铃推举', g: '肩', al: ['哑铃推举', '哑铃推肩', '推肩', '坐姿推举'] },
     { n: '侧平举', g: '肩', al: ['侧平举'] },
     { n: '前平举', g: '肩', al: ['前平举'] },
-    { n: '绳索臂屈伸', g: '臂', al: ['绳索臂屈伸', '臂屈伸', '三头下压'] },
+    { n: '双杠臂屈伸', g: '臂', al: ['双杠臂屈伸', '双杠撑', 'dips', 'dip'] },
+    { n: '绳索臂屈伸', g: '臂', al: ['绳索臂屈伸', '绳索下压', '三头下压'] },
     { n: '哑铃弯举', g: '臂', al: ['哑铃弯举', '杠铃弯举', '弯举'] },
     { n: '平板支撑', g: '核心', al: ['平板支撑', 'plank'] },
     { n: '卷腹', g: '核心', al: ['卷腹'] },
@@ -113,7 +116,10 @@
   })();
 
   CF.detectExercise = function (text) {
-    const low = String(text).toLowerCase();
+    const low = String(text || '').trim().toLowerCase();
+    if (!low) return null;
+    const exact = ALIAS_INDEX.find((it) => it.a === low);
+    if (exact) return exact.ex;
     for (const it of ALIAS_INDEX) {
       if (low.includes(it.a)) return it.ex;
     }
@@ -715,6 +721,49 @@
   };
 
   /* 记录搜索：匹配动作、有氧、备注、原始描述与日期；关键词按空格拆分后需全部命中 */
+  /* 编辑已有记录：用草稿完整替换结构化字段，不能与旧值合并，否则改名/改组次会产生重复。 */
+  CF.replaceEntryFromDraft = function (target, draft, options = {}) {
+    const clone = (value) => JSON.parse(JSON.stringify(value == null ? null : value));
+    const d = draft || {};
+    target.date = options.date || d.date || target.date;
+    target.strength = clone(Array.isArray(d.strength) ? d.strength : []);
+    target.cardio = clone(Array.isArray(d.cardio) ? d.cardio : []);
+    target.body = clone(d.body && typeof d.body === 'object' ? d.body : {});
+    target.strengthSec = d.strengthSec != null && Number.isFinite(Number(d.strengthSec))
+      ? Number(d.strengthSec)
+      : null;
+    target.notes = Array.isArray(d.notes)
+      ? d.notes.map((n) => String(n || '').trim()).filter(Boolean).slice(0, 12)
+      : [];
+    if (Array.isArray(d.rawTexts)) {
+      target.rawTexts = d.rawTexts
+        .filter((x) => typeof x === 'string' && x.trim())
+        .slice(-12);
+    }
+    const incomingImages = Array.isArray(options.images) ? options.images : [];
+    if (incomingImages.length) {
+      const current = Array.isArray(target.images) ? target.images : [];
+      const keyOf = (img) => (img && (img.id || img.path || img.sha || img.name)) || '';
+      const seen = new Set(current.map(keyOf).filter(Boolean));
+      target.images = [
+        ...current,
+        ...incomingImages.filter((img) => {
+          const key = keyOf(img);
+          return !key || !seen.has(key);
+        }),
+      ];
+    }
+    if (options.rawSaveRequested) {
+      target.aiPending = true;
+    } else if (d.aiProcessedAt) {
+      target.aiPending = false;
+      target.aiProcessedAt = d.aiProcessedAt;
+      if ((d.cardio || []).length) target.cardioEnrichVersion = CF.CARDIO_ENRICH_VERSION;
+    }
+    target.editedAt = options.now || new Date().toISOString();
+    return target;
+  };
+
   CF.filterEntries = function (entries, filter = {}) {
     const tokens = String(filter.query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
     const from = String(filter.from || '').trim();

@@ -236,7 +236,7 @@ JSON 结构：
   "date":"YYYY-MM-DD 或空",
   "dateReason":"日期来自截图标题、设备时间、用户文字还是日期选择器；没有明确依据时说明使用选择器日期",
   "strengthMinutes":数字或null,
-  "strength":[{"exercise":"动作中文名","group":"胸|背|腿|肩|手臂|核心|其他","perSide":false,"sets":[{"weight":数字或0,"reps":数字,"sets":数字,"note":"该组备注或空字符串"}],"note":"动作备注或空字符串"}],
+  "strength":[{"exercise":"动作中文名","group":"胸|背|腿|肩|臂|核心|其他","perSide":false,"sets":[{"weight":数字或0,"reps":数字,"sets":数字,"note":"该组备注或空字符串"}],"note":"动作备注或空字符串"}],
   "cardio":[{"kind":"户外跑|跑步机|单车|划船机|椭圆机|跳绳|其他有氧","distanceKm":数字或null,"sec":秒数或null,"paceSec":平均配速，每公里秒数或null,"bestPaceSec":最快/最佳实际配速，每公里秒数或null,"hrAvg":平均心率或null,"hrMax":最大心率或null,"hrMin":最小心率或null,"cadenceSpm":平均步频/踏频或null,"elevationGainM":累计爬升米数或null,"powerAvgW":平均功率瓦数或null,"kcal":千卡或null,"extraMetrics":[{"label":"指标中文名","value":数字,"unit":"单位"}],"splits":[{"label":"第 1 公里|第 1 圈|分段 1","distanceKm":每段距离公里数或null,"sec":该段用时秒数或null,"paceSec":该段配速每公里秒数或null,"hrAvg":该段平均心率或null,"elevationGainM":该段爬升米数或null}],"note":"备注或空字符串"}],
   "body":{"weight":数字或null,"bodyfat":数字或null,"waist":数字或null},
   "notes":["需要保留的主观感受、伤痛、天气、路线、器械等信息"],
@@ -251,7 +251,8 @@ JSON 结构：
 6. 用户的口语化描述要提炼成短句训练备注，不要整段照抄原文；每条 notes 尽量不超过 80 个汉字，cardio.note 只放该有氧项目的简短补充。疼痛、疲劳、辅助、距离修正等关键信息不能丢失，完整原文由 App 单独保存。
 7. 如果文字和图片都没有可记录的训练内容，返回 {"empty":true}。
 8. 日期必须以系统给出的“日期基准”为准；“今天、昨天、前天”等相对日期按该基准换算。只有文字或截图明确显示日期时才能改年份/日期，不要根据历史训练内容猜测年份；没有明确日期时返回日期选择器中的日期。
-9. 逐公里、单圈或分段表只放入 splits：仅当截图明确列出逐公里/逐圈/逐分段的独立用时、配速或心率时填写，label 使用截图中的序号或名称；只有总距离、总时长、配速曲线或心率/配速区间分布时 splits 填 []，不要按总数据拆分推算，最多保留 60 段。未单列但明确属于整场汇总的重要运动参数放入 extraMetrics，例如最大步频、平均步幅、平均/最短触地时间、垂直振幅、累计步数、训练负荷、恢复时间等；label 使用截图中的中文名称，value 只放数字，unit 放短单位。不要重复已经单列的字段，最多保留 12 项；无法确定单位或归属的数字放入 notes，不要硬填。`;
+9. strength[].exercise 保留用户原文和截图中的具体动作名（如“双杠臂屈伸”“俯身哑铃飞鸟”），不要替换成器械不同、部位不同或更宽泛的动作；只有明确是同一动作的常见简称才可规范化。
+10. 逐公里、单圈或分段表只放入 splits：仅当截图明确列出逐公里/逐圈/逐分段的独立用时、配速或心率时填写，label 使用截图中的序号或名称；只有总距离、总时长、配速曲线或心率/配速区间分布时 splits 填 []，不要按总数据拆分推算，最多保留 60 段。未单列但明确属于整场汇总的重要运动参数放入 extraMetrics，例如最大步频、平均步幅、平均/最短触地时间、垂直振幅、累计步数、训练负荷、恢复时间等；label 使用截图中的中文名称，value 只放数字，unit 放短单位。不要重复已经单列的字段，最多保留 12 项；无法确定单位或归属的数字放入 notes，不要硬填。`;
 
   function localDateISO(date) {
     const y = date.getFullYear();

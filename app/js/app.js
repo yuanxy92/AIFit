@@ -984,6 +984,7 @@
   const failedPersistentImages = new Set();
   let lastAIInputText = null;
   let lastAIInputSig = null;
+  let editOriginalText = null;
   let rawSaveRequested = false;
   let lastDateEvidence = '';
   let structuredTouched = false;
@@ -3390,6 +3391,7 @@ ${question}
       state.editingId = null;
       lastAIInputText = null;
       lastAIInputSig = null;
+      editOriginalText = null;
       structuredTouched = false;
       $('#entryText').value = '';
       $('#aiParseStatus').textContent = '';
@@ -3521,6 +3523,7 @@ ${question}
           state.draftImages = [];
           lastAIInputText = null;
           lastAIInputSig = null;
+          editOriginalText = null;
           structuredTouched = false;
           $('#entryText').value = '';
           renderDraft();
@@ -3550,8 +3553,10 @@ ${question}
         lastAIInputText = null;
         lastAIInputSig = null;
         structuredTouched = true;
+        const editText = (entry.notes || []).join('\n');
+        editOriginalText = editText.trim();
         $('#entryDate').value = entry.date;
-        $('#entryText').value = (entry.notes || []).join('\n');
+        $('#entryText').value = editText;
         $('#aiParseStatus').textContent = '正在编辑已有记录，修改后直接保存即可。';
         renderDraft();
         updateSaveButton();
@@ -4071,7 +4076,7 @@ ${question}
 
   async function prepareEntryForSave() {
     const text = ($('#entryText').value || '').trim();
-    const hasInput = !!(text || state.draftImages.length);
+    const hasInput = !!(state.editingId || text || state.draftImages.length);
     if (!hasInput) return 'empty';
 
     const sig = currentInputSignature();
@@ -4487,12 +4492,22 @@ ${question}
     const date = $('#entryDate').value || CF.todayISO();
     d.date = date;
     const typed = ($('#entryText').value || '').trim();
+    const editing = !!state.editingId;
     const textConsumedByAI = lastAIInputText !== null && typed === lastAIInputText;
-    if (typed && !textConsumedByAI && !rawSaveRequested && !(d.notes || []).includes(typed)) {
-      d.notes = [...(d.notes || []), typed].slice(0, 12);
-    }
-    if (typed && (textConsumedByAI || rawSaveRequested)) {
-      d.rawTexts = [...(d.rawTexts || []), typed].slice(-12);
+    if (editing) {
+      // 编辑态下输入框承载的是备注；只有用户实际改动时才用新备注替换旧备注，不能把旧备注再次追加。
+      if (typed !== (editOriginalText || '')) {
+        d.notes = typed
+          ? typed.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 12)
+          : [];
+      }
+    } else {
+      if (typed && !textConsumedByAI && !rawSaveRequested && !(d.notes || []).includes(typed)) {
+        d.notes = [...(d.notes || []), typed].slice(0, 12);
+      }
+      if (typed && (textConsumedByAI || rawSaveRequested)) {
+        d.rawTexts = [...(d.rawTexts || []), typed].slice(-12);
+      }
     }
     const hasContent = d.strength.length || d.cardio.length || Object.keys(d.body).length
       || state.draftImages.length || d.notes.length || (d.rawTexts || []).length;
@@ -4508,23 +4523,29 @@ ${question}
 
     if (target) {
       savedId = target.id;
-      target.date = date;
-      target.strength = mergeStrength(target.strength, d.strength);
-      target.cardio = mergeCardio(target.cardio, d.cardio);
-      target.body = Object.assign({}, target.body, d.body);
-      if (state.editingId) target.strengthSec = d.strengthSec ?? null;
-      else if (d.strengthSec) target.strengthSec = (Number(target.strengthSec) || 0) + d.strengthSec;
-      target.notes = [...new Set([...(target.notes || []), ...(d.notes || [])])].slice(0, 12);
-      target.rawTexts = [...new Set([...(target.rawTexts || []), ...(d.rawTexts || [])])].slice(-12);
-      target.images = [...(target.images || []), ...images];
-      if (rawSaveRequested) {
-        target.aiPending = true;
-      } else if (d.aiProcessedAt) {
-        target.aiPending = false;
-        target.aiProcessedAt = d.aiProcessedAt;
-        if ((d.cardio || []).length) target.cardioEnrichVersion = CF.CARDIO_ENRICH_VERSION;
+      if (editing) {
+        // 编辑已有记录必须用草稿整体替换，不能和原值合并；否则改动作名/组次会生成重复动作和重复组。
+        CF.replaceEntryFromDraft(target, d, { date, images, rawSaveRequested });
+      } else {
+        target.date = date;
+        target.strength = mergeStrength(target.strength, d.strength);
+        target.cardio = mergeCardio(target.cardio, d.cardio);
+        target.body = Object.assign({}, target.body, d.body);
+        if (d.strengthSec) target.strengthSec = (Number(target.strengthSec) || 0) + d.strengthSec;
+        target.notes = [...new Set([...(target.notes || []), ...(d.notes || [])])].slice(0, 12);
+        target.rawTexts = [...new Set([...(target.rawTexts || []), ...(d.rawTexts || [])])].slice(-12);
+        const existingImages = target.images || [];
+        const existingKeys = new Set(existingImages.map((img) => img.id || img.path || img.name).filter(Boolean));
+        target.images = [...existingImages, ...images.filter((img) => !existingKeys.has(img.id))];
+        if (rawSaveRequested) {
+          target.aiPending = true;
+        } else if (d.aiProcessedAt) {
+          target.aiPending = false;
+          target.aiProcessedAt = d.aiProcessedAt;
+          if ((d.cardio || []).length) target.cardioEnrichVersion = CF.CARDIO_ENRICH_VERSION;
+        }
+        target.editedAt = new Date().toISOString();
       }
-      target.editedAt = new Date().toISOString();
     } else {
       const created = normalizeEntry({
         date, strengthSec: d.strengthSec, strength: d.strength, cardio: d.cardio,
@@ -4548,6 +4569,7 @@ ${question}
     state.editingId = null;
     lastAIInputText = null;
     lastAIInputSig = null;
+    editOriginalText = null;
     rawSaveRequested = false;
     lastDateEvidence = '';
     structuredTouched = false;
@@ -4559,7 +4581,7 @@ ${question}
     if (entryFilterActive()) clearEntryFilter();
     renderEntryList({ focusDate: date, openId: savedId });
     hydrateImages($('#view-log'));
-    toast(target ? `已合并到 ${date} 的记录` : `已保存到 ${date}`);
+    toast(editing ? `已更新 ${date} 的记录` : (target ? `已合并到 ${date} 的记录` : `已保存到 ${date}`));
     schedulePush();
     void refreshAdvice({ reason: 'save', date, preserveText: false });
     showUndo(`已保存 ${date}`, () => {
