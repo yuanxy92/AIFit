@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>document.documentElement.classList.add('js');</script>
   <meta name="description" content="AIFit 是一个本地优先的个人训练记录工具，支持力量与有氧记录、截图整理、趋势统计和 GitHub 同步。" />
   <title>AIFit · 智能健身记录</title>
   <link rel="icon" href="assets/icon.png" />
@@ -389,6 +390,58 @@
     }
     .footer-row { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 
+    section[id] { scroll-margin-top: 84px; }
+
+    /* 动效：保持克制，仅使用透明度与位移 */
+    header { transition: background .25s ease, border-color .25s ease, box-shadow .25s ease; }
+    header.is-scrolled {
+      background: color-mix(in srgb, var(--bg) 84%, transparent);
+      border-bottom-color: var(--line);
+      box-shadow: 0 8px 24px rgba(38, 61, 78, 0.05);
+    }
+    .nav-links a { transition: color .2s ease; }
+
+    .js .reveal {
+      opacity: 0;
+      transform: translateY(18px);
+      transition: opacity .7s cubic-bezier(.2, .7, .2, 1), transform .7s cubic-bezier(.2, .7, .2, 1);
+      transition-delay: var(--reveal-delay, 0ms);
+      will-change: opacity, transform;
+    }
+    .js .reveal.is-visible { opacity: 1; transform: none; }
+
+    .hero-copy > * { animation: rise-in .75s cubic-bezier(.2, .7, .2, 1) both; }
+    .hero-copy > .badge { animation-delay: .05s; }
+    .hero-copy > h1 { animation-delay: .12s; }
+    .hero-copy > .lead { animation-delay: .2s; }
+    .hero-copy > .actions { animation-delay: .28s; }
+    .hero-copy > .platforms { animation-delay: .36s; }
+    .app-card {
+      animation: card-in .9s cubic-bezier(.2, .7, .2, 1) both,
+                 float 7s ease-in-out 1s infinite;
+    }
+    .badge::before { animation: dot-pulse 2.8s ease-in-out infinite; }
+    .mock-line i { animation: mock-progress 4.8s ease-in-out infinite; }
+
+    .feature, .step, .shot, .privacy-item .check { transition: transform .28s ease, box-shadow .28s ease, border-color .28s ease; }
+    .feature:hover, .step:hover { transform: translateY(-3px); box-shadow: 0 18px 42px rgba(38, 61, 78, 0.10); }
+    .shot:hover { transform: translateY(-2px); box-shadow: 0 16px 34px rgba(38, 61, 78, 0.14); }
+    .privacy-item:hover .check { transform: scale(1.08); }
+
+    @keyframes rise-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+    @keyframes card-in { from { opacity: 0; transform: translateY(20px) rotate(1.5deg) scale(.98); } to { opacity: 1; transform: translateY(0) rotate(1.5deg) scale(1); } }
+    @keyframes float { 0%, 100% { transform: translateY(0) rotate(1.5deg); } 50% { transform: translateY(-8px) rotate(1.1deg); } }
+    @keyframes dot-pulse { 0%, 100% { box-shadow: 0 0 0 4px rgba(95, 146, 117, 0.14); } 50% { box-shadow: 0 0 0 7px rgba(95, 146, 117, 0.05); } }
+    @keyframes mock-progress { 0%, 100% { width: 68%; } 50% { width: 82%; } }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .js .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
+      .hero-copy > *, .app-card, .mock-line i, .badge::before { animation: none !important; }
+      .feature, .step, .shot, .privacy-item .check, header { transition: none !important; }
+      .feature:hover, .step:hover, .shot:hover, .privacy-item:hover .check { transform: none; }
+    }
+
     @media (max-width: 860px) {
       .hero { grid-template-columns: 1fr; padding-top: 52px; gap: 34px; }
       .hero-visual { min-height: 360px; order: -1; }
@@ -421,7 +474,7 @@
 
   <main id="top" class="container">
     <section class="hero">
-      <div>
+      <div class="hero-copy">
         <div class="badge">本地优先的个人训练记录工具</div>
         <h1>把每一次训练，沉淀成可回顾的数据。</h1>
         <p class="lead">
@@ -468,7 +521,7 @@
     </section>
 
     <section class="mindset" aria-label="产品理念">
-      <div class="mindset-card">
+      <div class="mindset-card reveal">
         <div class="mindset-copy">
           <p class="mindset-anxiety">
             曾经，我也很焦虑。<br />
@@ -493,37 +546,37 @@
     </section>
 
     <section id="features">
-      <div class="section-head">
+      <div class="section-head reveal">
         <h2>围绕长期训练记录做的核心功能</h2>
         <p>不追求复杂的社交和课程体系，先把记录、整理、统计和同步做可靠。</p>
       </div>
       <div class="grid">
-        <article class="feature">
+        <article class="feature reveal" style="--reveal-delay: 0ms">
           <div class="emoji">📝</div>
           <h3>快速记录</h3>
           <p>按日期记录力量动作、有氧数据、体重体脂和训练备注，支持编辑与历史回顾。</p>
         </article>
-        <article class="feature">
+        <article class="feature reveal" style="--reveal-delay: 70ms">
           <div class="emoji">📷</div>
           <h3>截图整理</h3>
           <p>可结合文字与多张训练截图生成结构化内容，保存前仍由你核对和修改。</p>
         </article>
-        <article class="feature">
+        <article class="feature reveal" style="--reveal-delay: 140ms">
           <div class="emoji">📈</div>
           <h3>趋势统计</h3>
           <p>查看训练量、力量容量、有氧距离、配速心率、估算 1RM 和体重变化。</p>
         </article>
-        <article class="feature">
+        <article class="feature reveal" style="--reveal-delay: 0ms">
           <div class="emoji">🔄</div>
           <h3>GitHub 同步</h3>
           <p>训练数据可同步到你自己的 GitHub 仓库，支持增量拉取、推送合并与删除标记。</p>
         </article>
-        <article class="feature">
+        <article class="feature reveal" style="--reveal-delay: 70ms">
           <div class="emoji">🖼️</div>
           <h3>图片管理</h3>
           <p>截图保存在本地数据库并可同步，大图自动压缩，查看时按需加载远端原图。</p>
         </article>
-        <article class="feature">
+        <article class="feature reveal" style="--reveal-delay: 140ms">
           <div class="emoji">💬</div>
           <h3>AI 教练</h3>
           <p>结合近期训练、指定日期和动作历史回答问题，可使用自己的模型服务配置。</p>
@@ -533,12 +586,12 @@
 
     <section id="start">
       <div class="tutorial">
-        <div class="section-head">
+        <div class="section-head reveal">
           <h2>三步开始使用</h2>
           <p>可以先只在本机记录；需要 AI 整理或多端同步时，再按下面步骤配置。</p>
         </div>
         <div class="steps">
-          <article class="step">
+          <article class="step reveal" style="--reveal-delay: 0ms">
             <div class="step-head">
               <span class="step-num">1</span>
               <h3>记录一次训练</h3>
@@ -554,7 +607,7 @@
             </ol>
           </article>
 
-          <article class="step">
+          <article class="step reveal" style="--reveal-delay: 80ms">
             <div class="step-head">
               <span class="step-num">2</span>
               <h3>配置 AI 整理</h3>
@@ -570,7 +623,7 @@
             </ol>
           </article>
 
-          <article class="step">
+          <article class="step reveal" style="--reveal-delay: 160ms">
             <div class="step-head">
               <span class="step-num">3</span>
               <h3>配置 GitHub 同步</h3>
@@ -586,14 +639,14 @@
             </ol>
           </article>
         </div>
-        <p class="tutorial-note">
+        <p class="tutorial-note reveal">
           <strong>安全提示：</strong>API Key 和 GitHub Token 只保存在应用本地配置中；请使用私有仓库和最小权限 Token，不要公开设置页截图、导出的配置 JSON 或 Token 字符串。
         </p>
       </div>
     </section>
 
     <section id="privacy">
-      <div class="privacy">
+      <div class="privacy reveal">
         <h2>数据与隐私</h2>
         <div class="privacy-grid">
           <div class="privacy-item">
@@ -623,5 +676,27 @@
       <span>macOS · Android · Web</span>
     </div>
   </footer>
+  <script>
+    (function () {
+      var reveals = Array.prototype.slice.call(document.querySelectorAll('.reveal'));
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduce || !('IntersectionObserver' in window)) {
+        reveals.forEach(function (el) { el.classList.add('is-visible'); });
+      } else {
+        var io = new IntersectionObserver(function (entries, obs) {
+          entries.forEach(function (entry) {
+            if (!entry.isIntersecting) return;
+            entry.target.classList.add('is-visible');
+            obs.unobserve(entry.target);
+          });
+        }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+        reveals.forEach(function (el) { io.observe(el); });
+      }
+      var header = document.querySelector('header');
+      var updateHeader = function () { header.classList.toggle('is-scrolled', window.scrollY > 8); };
+      updateHeader();
+      window.addEventListener('scroll', updateHeader, { passive: true });
+    })();
+  </script>
 </body>
 </html>
