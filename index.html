@@ -247,21 +247,119 @@
     }
     .mindset-actions { margin-top: 26px; }
     .mindset-art {
+      position: relative;
+      isolation: isolate;
       display: grid;
       place-items: center;
       min-width: 0;
+      padding: clamp(8px, 1.8vw, 20px);
     }
-    .mindset-art img {
-      display: block;
+    .mindset-art::before {
+      content: "";
+      position: absolute;
+      inset: 7% 2%;
+      z-index: -2;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 38% 42%, rgba(246, 206, 93, 0.22), transparent 48%),
+        radial-gradient(circle at 66% 62%, rgba(145, 184, 209, 0.30), transparent 55%),
+        radial-gradient(circle at 52% 78%, rgba(131, 194, 158, 0.24), transparent 55%);
+      filter: blur(28px);
+      animation: aura-breathe 6.5s ease-in-out infinite;
+    }
+    .mindset-art::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      z-index: -1;
+      width: min(104%, 470px);
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: conic-gradient(
+        from 0deg,
+        transparent 0 18%,
+        color-mix(in srgb, var(--accent) 58%, transparent) 32%,
+        transparent 48% 68%,
+        color-mix(in srgb, var(--green) 48%, transparent) 84%,
+        transparent 100%
+      );
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+      opacity: 0.62;
+      transform: translate(-50%, -50%);
+      animation: halo-spin 18s linear infinite;
+      pointer-events: none;
+    }
+    .art-frame {
+      position: relative;
+      z-index: 1;
       width: min(430px, 100%);
+      animation: art-float 6s ease-in-out infinite;
+    }
+    .art-frame img {
+      display: block;
+      width: 100%;
       height: auto;
       border-radius: 26px;
       box-shadow: 0 22px 54px rgba(38, 61, 78, 0.18);
+      transition: transform .45s cubic-bezier(.2, .7, .2, 1), box-shadow .45s ease;
+    }
+    .mindset-art:hover .art-frame { animation-play-state: paused; }
+    .mindset-art:hover .art-frame img {
+      transform: translateY(-5px) scale(1.012) rotate(-0.6deg);
+      box-shadow: 0 30px 68px rgba(38, 61, 78, 0.24);
+    }
+    .art-spark {
+      position: absolute;
+      z-index: 2;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: rgba(255, 236, 170, 0.95);
+      box-shadow: 0 0 14px 4px rgba(246, 206, 93, 0.45);
+      pointer-events: none;
+      animation: spark-float 5.2s ease-in-out infinite;
+    }
+    .art-spark.s1 { top: 12%; right: 10%; animation-delay: -1.2s; }
+    .art-spark.s2 {
+      top: 30%;
+      left: 8%;
+      width: 4px;
+      height: 4px;
+      background: rgba(210, 236, 222, 0.95);
+      box-shadow: 0 0 12px 3px rgba(131, 194, 158, 0.42);
+      animation-delay: -2.8s;
+    }
+    .art-spark.s3 {
+      bottom: 16%;
+      right: 12%;
+      width: 5px;
+      height: 5px;
+      background: rgba(214, 232, 245, 0.95);
+      box-shadow: 0 0 12px 3px rgba(145, 184, 209, 0.45);
+      animation-delay: -4s;
+    }
+    @keyframes aura-breathe {
+      0%, 100% { opacity: 0.72; transform: scale(0.96); }
+      50% { opacity: 1; transform: scale(1.04); }
+    }
+    @keyframes halo-spin {
+      from { transform: translate(-50%, -50%) rotate(0deg); }
+      to { transform: translate(-50%, -50%) rotate(360deg); }
+    }
+    @keyframes art-float {
+      0%, 100% { transform: translateY(0) rotate(0.4deg); }
+      50% { transform: translateY(-8px) rotate(-0.4deg); }
+    }
+    @keyframes spark-float {
+      0%, 100% { opacity: 0.25; transform: translate3d(0, 6px, 0) scale(0.8); }
+      50% { opacity: 0.85; transform: translate3d(4px, -10px, 0) scale(1.1); }
     }
     @media (max-width: 860px) {
       .mindset-card { grid-template-columns: 1fr; }
       .mindset-art { order: -1; }
-      .mindset-art img { width: min(340px, 100%); }
+      .art-frame { width: min(340px, 100%); }
     }
 
     .section-head { max-width: 720px; margin-bottom: 26px; }
@@ -437,9 +535,10 @@
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
       .js .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
-      .hero-copy > *, .app-card, .mock-line i, .badge::before { animation: none !important; }
-      .feature, .step, .shot, .privacy-item .check, header { transition: none !important; }
-      .feature:hover, .step:hover, .shot:hover, .privacy-item:hover .check { transform: none; }
+      .hero-copy > *, .app-card, .mock-line i, .badge::before,
+      .mindset-art::before, .mindset-art::after, .art-frame, .art-spark { animation: none !important; }
+      .feature, .step, .shot, .privacy-item .check, header, .art-frame img { transition: none !important; }
+      .feature:hover, .step:hover, .shot:hover, .privacy-item:hover .check, .mindset-art:hover .art-frame img { transform: none; }
     }
 
     @media (max-width: 860px) {
@@ -540,7 +639,12 @@
           </div>
         </div>
         <div class="mindset-art">
-          <img src="assets/motivation.jpg" alt="黄色卡通角色在瑜伽垫上认真做训练的插画" width="1398" height="1687" loading="lazy" />
+          <span class="art-spark s1" aria-hidden="true"></span>
+          <span class="art-spark s2" aria-hidden="true"></span>
+          <span class="art-spark s3" aria-hidden="true"></span>
+          <div class="art-frame">
+            <img src="assets/motivation.jpg" alt="黄色卡通角色在瑜伽垫上认真做训练的插画" width="1398" height="1687" loading="lazy" />
+          </div>
         </div>
       </div>
     </section>
