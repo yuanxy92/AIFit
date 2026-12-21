@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 <meta name="theme-color" content="#171310" />
+<meta name="app-version" content="1.0.3" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <title>AIFit · 智能健身</title>
@@ -69,6 +70,7 @@
     <img class="logo" src="./icons/icon-192.png" alt="AIFit" />
     <span class="brand-text">AIFit<em>智能健身</em></span>
   </div>
+  <span class="app-version" id="appVersionTop" aria-label="应用版本"></span>
 </header>
 
 <nav class="tabs" aria-label="主导航">
@@ -546,7 +548,7 @@
     </div>
 
     <div class="card">
-      <h2>关于</h2>
+      <div class="card-head"><h2>关于</h2><span class="badge" id="aboutVersion"></span></div>
       <p class="tip">AIFit 把数据存在本机，配置 GitHub 同步后每次保存自动提交；识别截图、整理文字、给建议全部走你选的 API，不内置本地模型。统计只算写下来的数字，缺的项不推算。</p>
       <p class="tip">Android 可直接安装 APK；Mac / Windows 可使用 Tauri 桌面版；网页版也可添加到手机主屏幕。</p>
     </div>

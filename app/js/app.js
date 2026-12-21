@@ -6392,9 +6392,21 @@ ${question}
     doPush(true);
   }, 1500);
 
+  function renderAppVersion() {
+    const meta = document.querySelector('meta[name="app-version"]');
+    const version = meta ? String(meta.content || '').trim() : '';
+    if (!version) return;
+    const text = `v${version}`;
+    ['#appVersionTop', '#aboutVersion'].forEach((sel) => {
+      const el = $(sel);
+      if (el) el.textContent = text;
+    });
+  }
+
   // ---------- 启动 ----------
   function init() {
     load();
+    renderAppVersion();
     applyTheme();
     bind();
     state.draft = emptyDraft(CF.todayISO());
