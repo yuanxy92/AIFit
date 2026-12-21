@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 <meta name="theme-color" content="#171310" />
-<meta name="app-version" content="1.0.3" />
+<meta name="app-version" content="1.0.4" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <title>AIFit · 智能健身</title>
@@ -338,7 +338,7 @@
         <button type="button" data-goal-example="目标：力量增肌，稳步提升深蹲、硬拉和卧推训练量。">力量增肌</button>
         <button type="button" data-goal-example="目标：减脂保肌，保留力量训练并控制体重下降速度。">减脂保肌</button>
       </div>
-      <button class="btn primary wide" id="btnGoalAnalyze" type="button">保存目标并重新分析</button>
+      <button class="btn primary wide" id="btnGoalAnalyze" type="button">保存目标并更新建议</button>
     </div>
 
     <div class="card">
@@ -366,10 +366,10 @@
     <div class="card ai-advice-card">
       <div class="card-head">
         <h3>练后分析</h3>
-        <button class="mini-btn" id="btnRefreshAdvice" type="button">重新分析</button>
+        <button class="mini-btn" id="btnRefreshAdvice" type="button">手动更新</button>
       </div>
       <div id="adviceAi" class="advice-ai">
-        <div class="chart-empty">还没有 AI 建议。保存一条训练，或设置目标后点击“重新分析”。</div>
+        <div class="chart-empty">今日建议还没更新，点击“手动更新”生成。</div>
       </div>
     </div>
   </section>

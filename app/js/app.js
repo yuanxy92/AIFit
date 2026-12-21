@@ -1019,6 +1019,7 @@
   let structuredTouched = false;
   let saveInFlight = false;
   let autoPushQueued = false;
+  let queuedAdviceRefresh = null;
 
   function imageCacheKey(img) {
     return img.id || img.path || img.name || '';
@@ -2089,6 +2090,40 @@
     return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
   }
 
+  function clearAdvice(reason = 'stale') {
+    const report = CF.adviceMetrics(state.entries, state.settings);
+    state.advice = {
+      ...report,
+      goal: state.settings.goalText || '',
+      loading: false,
+      error: '',
+      needConfig: false,
+      aiText: '',
+      updatedAt: '',
+      staleReason: reason,
+    };
+    if (state.tab === 'insights') renderInsights();
+  }
+
+  function expireStaleAdvice() {
+    const advice = state.advice;
+    if (!advice) return false;
+    const hasContent = !!String(advice.aiText || '').trim() || !!advice.updatedAt;
+    if (!hasContent) return false;
+    if (CF.toLocalDateISO(advice.updatedAt) === CF.todayISO()) return false;
+    clearAdvice('stale');
+    save();
+    return true;
+  }
+
+  function invalidateAdviceForRemoteData() {
+    state.adviceRequestId += 1;
+    state.adviceBusy = false;
+    queuedAdviceRefresh = null;
+    clearAdvice('sync');
+    save();
+  }
+
   function renderInsights() {
     const goalInput = $('#goalInput');
     if (goalInput && document.activeElement !== goalInput) {
@@ -2112,7 +2147,7 @@
     } else if (advice.error && !advice.aiText) {
       setText('#adviceHeadline', 'AI 建议生成失败，可重试；近期训练数据仍在下方汇总。');
     } else if (advice.aiText) {
-      setText('#adviceHeadline', '已根据近期训练记录和当前目标生成练后分析。');
+      setText('#adviceHeadline', '已根据近期训练记录和当前目标生成今日建议。');
     } else if (state.prescriptionBusy || state.prescription?.loading) {
       setText('#adviceHeadline', 'AI 正在结合当前状态生成练前处方…');
     } else if (state.prescription?.aiText) {
@@ -2120,7 +2155,7 @@
     } else if (advice.needConfig || !aiConfigured) {
       setText('#adviceHeadline', '配置 AI 模型后，可生成练前处方和练后分析。');
     } else {
-      setText('#adviceHeadline', '可先生成练前处方；保存训练或更新目标后生成练后分析。');
+      setText('#adviceHeadline', '今日建议还没更新，点击“手动更新”生成。');
     }
     setText('#adviceUpdated', advice.updatedAt ? `更新于 ${adviceTimeText(advice.updatedAt)}` : '');
     setText('#adviceRange', advice.range?.days ? `近 ${advice.range.days} 天` : '近 28 天');
@@ -2141,7 +2176,7 @@
         aiBox.innerHTML = '<div class="advice-loading">正在生成 AI 建议…</div>';
       } else {
         const errorHtml = advice.error
-          ? `<div class="advice-error">AI 请求失败：${esc(advice.error)}。可点击右上角“重新分析”。</div>`
+          ? `<div class="advice-error">AI 请求失败：${esc(advice.error)}。可点击右上角“手动更新”。</div>`
           : '';
         if (advice.aiText) {
           aiBox.innerHTML = errorHtml + renderMarkdownLite(advice.aiText);
@@ -2155,13 +2190,13 @@
           aiBox.innerHTML = `
             <div class="advice-empty">
               <span>AI 建议生成失败：${esc(advice.error)}</span>
-              <button class="btn primary" type="button" data-advice-retry>重新尝试</button>
+              <button class="btn primary" type="button" data-advice-retry>手动更新</button>
             </div>`;
         } else {
           aiBox.innerHTML = `
             <div class="advice-empty">
-              <span>还没有 AI 建议。保存一条训练，或设置目标后点击“保存目标并重新分析”。</span>
-              <button class="btn" type="button" data-advice-retry>立即生成</button>
+              <span>今日建议还没更新。需要时点击“手动更新”，由 AI 结合最新训练记录生成。</span>
+              <button class="btn primary" type="button" data-advice-retry>手动更新</button>
             </div>`;
         }
       }
@@ -2170,7 +2205,7 @@
     const refreshBtn = $('#btnRefreshAdvice');
     if (refreshBtn) {
       refreshBtn.disabled = !!advice.loading;
-      refreshBtn.textContent = advice.loading ? '生成中…' : '重新分析';
+      refreshBtn.textContent = advice.loading ? '更新中…' : '手动更新';
     }
 
     renderPrescription(aiConfigured);
@@ -2303,7 +2338,14 @@
   }
 
   async function refreshAdvice(options = {}) {
-    if (state.adviceBusy && !options.force) return;
+    if (state.adviceBusy) {
+      if (options.force) {
+        queuedAdviceRefresh = null;
+      } else {
+        queuedAdviceRefresh = options;
+        return;
+      }
+    }
     const report = CF.adviceMetrics(state.entries, state.settings);
     const cfg = aiCfg();
 
@@ -2365,6 +2407,9 @@
         state.advice.loading = false;
         state.adviceBusy = false;
         if (state.tab === 'insights') renderInsights();
+        const queued = queuedAdviceRefresh;
+        queuedAdviceRefresh = null;
+        if (queued) setTimeout(() => { void refreshAdvice(queued); }, 0);
       }
     }
   }
@@ -5860,6 +5905,7 @@ ${question}
     );
     const diff = CFSync.diff(state.entries, merged.entries);
     applyMerged(merged);
+    if (diff.added || diff.changed || diff.removed) invalidateAdviceForRemoteData();
     return { files, treeSha, paths, pending, merged, diff };
   }
 
@@ -6407,6 +6453,7 @@ ${question}
   function init() {
     load();
     renderAppVersion();
+    expireStaleAdvice();
     applyTheme();
     bind();
     state.draft = emptyDraft(CF.todayISO());

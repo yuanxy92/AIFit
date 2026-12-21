@@ -25,6 +25,11 @@
     return toISO(d);
   };
   const todayISO = () => toISO(new Date());
+  CF.toLocalDateISO = (value) => {
+    if (!value) return '';
+    const d = value instanceof Date ? value : new Date(value);
+    return Number.isNaN(d.getTime()) ? '' : toISO(d);
+  };
   const round = (v, n = 1) => {
     const p = Math.pow(10, n);
     return Math.round(v * p) / p;
