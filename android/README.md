@@ -22,25 +22,19 @@
 cd android
 JAVA_HOME=~/android-dev/jdk-17.0.21.1+2/Contents/Home \
 GRADLE_USER_HOME=~/android-dev/gradle-home \
-~/android-dev/gradle-8.7/bin/gradle assembleDebug --no-daemon
+~/android-dev/gradle-8.7/bin/gradle assembleRelease --no-daemon
 ```
 
-产物：`android/app/build/outputs/apk/debug/app-debug.apk`。
+产物：`android/app/build/outputs/apk/release/app-release.apk`（通过 `npm run release:manifest` 会整理为 `dist/AIFit-<version>-android.apk`）。
 
 `preBuild` 会跑 `syncWebAssets`，把 `../app` 同步进 `app/src/main/assets/www`（排除 `docs/`、`serve.py`、`README.md`、`sw.js`）。改了网页代码直接重新构建即可，不用手动拷贝。
 
-## 安装
+## 安装与签名
 
 1. 手机打开「设置 → 关于手机」，连点版本号开启开发者选项，再打开「USB 调试」。
-2. 数据线连接 Mac，`adb install -r "dist/训练台-1.0-debug.apk"`；或者把 APK 传到手机（AirDrop/网盘/微信文件传输助手之外的方式），点开允许「安装未知来源应用」。
+2. 数据线连接 Mac，`adb install -r "dist/AIFit-<version>-android.apk"`；或者把 APK 传到手机（AirDrop/网盘/微信文件传输助手之外的方式），点开允许「安装未知来源应用」。
 
-这是 debug 签名的包，能装、能日常用，但不是 Play 商店分发的 release 包。要正式签名得自己生成 keystore，命令：
-
-```bash
-keytool -genkeypair -v -keystore crossfit.keystore -alias crossfit -keyalg RSA -keysize 2048 -validity 10000
-```
-
-然后在 `android/app/build.gradle` 里配 `signingConfigs`，再 `assembleRelease`。
+1.1.0 起支持 App 内自动更新：`UpdaterBridge` 从 GitHub Release 下载 APK、校验 SHA-256 后调起系统安装器。Android 系统要求更新包与已安装版本使用同一签名证书，因此 `release` 构建固定使用 `~/.config/aifit/android-update.keystore`（可用 `AIFIT_ANDROID_KEYSTORE` 覆盖；未找到时回退到 `~/.android/debug.keystore`），其证书与原 debug 签名一致，可直接覆盖旧版本。**请务必备份这份 keystore**，换签名后只能卸载重装；完整发布流程见 [自动更新说明](../docs/AUTO_UPDATE.md)。
 
 ## 已知限制
 

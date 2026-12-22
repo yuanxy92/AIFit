@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 <meta name="theme-color" content="#171310" />
-<meta name="app-version" content="1.0.4" />
+<meta name="app-version" content="1.1.0" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <title>AIFit · 智能健身</title>
@@ -82,6 +82,16 @@
 </nav>
 
 <main class="wrap">
+  <div id="updateBanner" class="update-banner" hidden>
+    <div class="update-banner-text">
+      <strong id="updateBannerTitle">发现新版本</strong>
+      <span id="updateBannerSub">下载安装后即可使用新版本</span>
+    </div>
+    <div class="update-banner-actions">
+      <button class="mini-btn primary" id="updateBannerAction" type="button">更新</button>
+      <button class="mini-btn" id="updateBannerClose" type="button" aria-label="关闭更新提示">×</button>
+    </div>
+  </div>
   <!-- 记录 -->
   <section class="view active" id="view-log">
     <div class="hero" id="heroCards"></div>
@@ -551,6 +561,29 @@
       <div class="card-head"><h2>关于</h2><span class="badge" id="aboutVersion"></span></div>
       <p class="tip">AIFit 把数据存在本机，配置 GitHub 同步后每次保存自动提交；识别截图、整理文字、给建议全部走你选的 API，不内置本地模型。统计只算写下来的数字，缺的项不推算。</p>
       <p class="tip">Android 可直接安装 APK；Mac / Windows 可使用 Tauri 桌面版；网页版也可添加到手机主屏幕。</p>
+      <div class="update-panel" id="updatePanel">
+        <div class="update-panel-head">
+          <div>
+            <strong>应用更新</strong>
+            <p class="tip" id="updateStatus">启动后每天自动检查一次</p>
+          </div>
+          <button class="btn ghost small" id="btnCheckUpdate" type="button">检查更新</button>
+        </div>
+        <div class="update-progress" id="updateProgress" hidden>
+          <div class="sync-progress-track"><div class="sync-progress-bar" id="updateProgressBar"></div></div>
+          <div class="sync-progress-meta">
+            <span id="updateProgressLabel"></span>
+            <span id="updateProgressPct"></span>
+          </div>
+        </div>
+        <div class="update-details" id="updateDetails" hidden>
+          <div class="update-version-line">最新版本 <strong id="updateLatestVersion"></strong></div>
+          <p class="tip update-notes" id="updateNotes"></p>
+          <div class="btn-row">
+            <button class="btn primary small" id="btnInstallUpdate" type="button">下载并安装</button>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 </main>
@@ -593,6 +626,7 @@
 <script src="./js/ai.js"></script>
 <script src="./js/dayfile.js"></script>
 <script src="./js/sync.js"></script>
+<script src="./js/update.js"></script>
 <script src="./seed.js"></script>
 <script src="./js/app.js"></script>
 <script src="./js/splash.js"></script>

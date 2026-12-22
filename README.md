@@ -44,7 +44,7 @@ AIFit 是一个**完全开源、轻量、AI 原生**的个人训练记录工具�
 
 你只需要发截图、说一句或写一段训练内容，AI 就会把它整理成结构化的训练记录、统计和教练建议，再由你确认保存。
 
-**当前正式版本：v1.0.2** · [查看变更](CHANGELOG.md) · [下载 Android / macOS](https://github.com/yuanxy92/AIFit/releases/latest)
+**当前版本：v1.1.0** · [查看变更](CHANGELOG.md) · [下载 Android / macOS](https://github.com/yuanxy92/AIFit/releases/latest)
 
 ## 为什么是 AIFit
 
@@ -82,12 +82,15 @@ AIFit 是一个**完全开源、轻量、AI 原生**的个人训练记录工具�
 - **AI 辅助**：使用自己配置的兼容 OpenAI 协议模型完成统计页本地速览与 AI 解读、自定义提问、选择记录/统计快照问 AI、AI 教练对话、AI 建议和练前处方；回答可引用具体日期与指标。
 - **同步与数据安全**：按天 JSON 与图片的 GitHub 同步、推送前合并与冲突重试、同步诊断、删除回收站、短期撤销、自动快照恢复、JSON 备份导入导出以及 Markdown/CSV 导出。
 - **多端与体验**：完全开源、原生 HTML/CSS/JavaScript 前端，支持浏览器、Android 和 macOS（Tauri）；支持深色/浅色/跟随系统主题与每次冷启动的随机运动启动页。
+- **自动更新**：macOS 通过 Tauri updater 下载签名更新包并重启，Android 在 App 内下载 APK、校验 SHA-256 后调起系统安装器；启动时每天最多静默检查一次，设置页可随时手动检查更新。
 
 </details>
 
 ## 安装与运行
 
 **直接安装**：前往 [GitHub Releases](https://github.com/yuanxy92/AIFit/releases/latest) 下载 Android APK 或 macOS（Apple Silicon）DMG。公开版不内置个人训练记录，首次打开为空白状态。
+
+**应用内更新**：安装 1.1.0 及以上版本后，启动时会每天自动检查一次新版本；设置 → 关于 → 应用更新 可以手动检查、下载并安装。macOS 首次安装仍可能遇到 Gatekeeper 提示，Android 首次安装仍需允许未知来源；后续更新在 App 内完成。实现与发布流程见 [自动更新说明](docs/AUTO_UPDATE.md)。
 
 **浏览器运行**：前端无构建步骤，可直接启动本地服务：
 

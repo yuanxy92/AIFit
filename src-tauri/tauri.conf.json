@@ -1,12 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "AIFit",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "identifier": "com.yuanxy.aifit",
   "build": {
     "frontendDist": "../app"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [
       {
         "label": "main",
@@ -25,6 +26,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "category": "HealthcareAndFitness",
     "shortDescription": "截图和一句话，自动记录训练",
     "longDescription": "AIFit 智能健身：上传训练截图并补充一句话，由多模态模型自动结构化记录，支持统计、建议与 GitHub 同步。",
@@ -36,6 +38,14 @@
     ],
     "macOS": {
       "minimumSystemVersion": "10.15"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ0QzE4NDM3QjM3RDAxMEYKUldRUEFYMnpONFRCUlBqWTQzYU5EVk1ZQVhuVnNyMmpSUHJDQllZcmpqdTFLeVNjejh5ODdiUTEK",
+      "endpoints": [
+        "https://github.com/yuanxy92/AIFit/releases/latest/download/latest.json"
+      ]
     }
   }
 }

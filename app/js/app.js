@@ -3101,6 +3101,7 @@ ${question}
     renderTrash();
     renderSnapshots();
     renderSyncDoctor();
+    renderUpdateUI();
     if (!state.imageDiagnostics) scanImageDiagnostics();
   }
 
@@ -6438,6 +6439,162 @@ ${question}
     doPush(true);
   }, 1500);
 
+  let lastUpdateStatus = '';
+
+  function formatUpdateTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (!Number.isFinite(d.getTime())) return '';
+    const now = new Date();
+    const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    if (d.toDateString() === now.toDateString()) return `今天 ${hm}`;
+    return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${hm}`;
+  }
+
+  function updateStatusText(st) {
+    if (!st) return '';
+    if (st.status === 'idle') return '启动后每天自动检查一次';
+    if (st.status === 'checking') return '正在检查更新…';
+    if (st.status === 'available') return `发现新版本 v${st.latest?.version || ''}`;
+    if (st.status === 'downloading') {
+      const percent = st.progress ? st.progress.percent : -1;
+      if (percent >= 0) return `正在下载更新 ${percent}%`;
+      return '正在下载更新…';
+    }
+    if (st.status === 'installing') return st.message || '正在安装更新…';
+    if (st.status === 'permission') return st.message || '请允许安装未知应用，授权后会自动继续';
+    if (st.status === 'up-to-date') {
+      const t = formatUpdateTime(st.lastCheckAt);
+      return t ? `已是最新版本 · ${t} 检查` : '已是最新版本';
+    }
+    if (st.status === 'error') return `检查更新失败：${st.error || '请稍后重试'}`;
+    if (st.status === 'unsupported') return st.message || '浏览器版刷新页面即可自动获取新版本';
+    return '';
+  }
+
+  function renderUpdateUI() {
+    const U = window.CFUpdate;
+    if (!U) return;
+    const st = U.getState();
+    const statusEl = $('#updateStatus');
+    if (statusEl) statusEl.textContent = updateStatusText(st);
+
+    const checkBtn = $('#btnCheckUpdate');
+    if (checkBtn) {
+      const busy = ['checking', 'downloading', 'installing'].includes(st.status);
+      checkBtn.disabled = busy;
+      checkBtn.textContent = st.status === 'checking' ? '检查中…' : '检查更新';
+    }
+
+    const progressBox = $('#updateProgress');
+    if (progressBox) {
+      const show = st.status === 'downloading' || (st.status === 'installing' && !!st.progress);
+      progressBox.hidden = !show;
+      const percent = st.progress && st.progress.percent >= 0 ? st.progress.percent : -1;
+      const indeterminate = show && percent < 0;
+      progressBox.classList.toggle('indeterminate', indeterminate);
+      const bar = $('#updateProgressBar');
+      if (bar) bar.style.width = indeterminate ? '35%' : `${Math.max(0, Math.min(100, percent))}%`;
+      const label = $('#updateProgressLabel');
+      if (label) label.textContent = st.status === 'installing' ? (st.message || '下载完成，准备安装') : (st.message || '正在下载更新…');
+      const pct = $('#updateProgressPct');
+      if (pct) pct.textContent = percent >= 0 ? `${percent}%` : '';
+    }
+
+    const installBtn = $('#btnInstallUpdate');
+    const showDetails = !!st.latest && ['available', 'downloading', 'permission', 'installing', 'error'].includes(st.status);
+    const details = $('#updateDetails');
+    if (details) {
+      details.hidden = !showDetails;
+      if (showDetails) {
+        const lv = $('#updateLatestVersion');
+        if (lv) lv.textContent = `v${st.latest.version}`;
+        const notes = $('#updateNotes');
+        if (notes) {
+          const text = String(st.latest.notes || '').trim();
+          notes.textContent = text;
+          notes.hidden = !text;
+        }
+      }
+    }
+    if (installBtn) {
+      const busy = ['checking', 'downloading', 'installing'].includes(st.status);
+      installBtn.disabled = busy;
+      installBtn.hidden = !showDetails;
+      if (st.status === 'permission') installBtn.textContent = '继续安装';
+      else if (st.status === 'downloading') installBtn.textContent = '正在下载…';
+      else if (st.status === 'installing') installBtn.textContent = '正在安装…';
+      else if (st.status === 'error') installBtn.textContent = '重试更新';
+      else installBtn.textContent = st.latest ? `下载并安装 v${st.latest.version}` : '下载并安装';
+    }
+
+    const banner = $('#updateBanner');
+    if (banner) {
+      const visible = !!st.latest && !st.bannerDismissed
+        && ['available', 'downloading', 'permission'].includes(st.status);
+      banner.hidden = !visible;
+      if (visible) {
+        const title = $('#updateBannerTitle');
+        if (title) title.textContent = `发现新版本 v${st.latest.version}`;
+        const sub = $('#updateBannerSub');
+        if (sub) {
+          if (st.status === 'downloading') {
+            const percent = st.progress ? st.progress.percent : -1;
+            sub.textContent = percent >= 0 ? `正在下载 ${percent}%` : '正在下载更新…';
+          } else if (st.status === 'permission') {
+            sub.textContent = '请允许安装未知应用，授权后会自动继续';
+          } else {
+            sub.textContent = st.platform === 'desktop'
+              ? '下载安装并重启，完成后自动使用新版本'
+              : '下载并校验后调起系统安装器';
+          }
+        }
+        const act = $('#updateBannerAction');
+        if (act) {
+          const downloading = st.status === 'downloading';
+          act.disabled = downloading;
+          if (downloading) {
+            const percent = st.progress ? st.progress.percent : -1;
+            act.textContent = percent >= 0 ? `${percent}%` : '下载中';
+          } else {
+            act.textContent = st.status === 'permission' ? '继续' : '更新';
+          }
+        }
+      }
+    }
+    lastUpdateStatus = st.status;
+  }
+
+  function handleUpdateState(ev) {
+    const st = (ev && ev.detail) || (window.CFUpdate ? window.CFUpdate.getState() : null);
+    const prev = lastUpdateStatus;
+    renderUpdateUI();
+    if (!st || !st.interactive) return;
+    if (st.status === 'error' && prev !== 'error') toast(st.error || '更新失败');
+    else if (st.status === 'permission' && prev !== 'permission') toast(st.message || '请允许安装未知应用');
+    else if (st.status === 'available' && prev === 'checking') toast(`发现新版本 v${st.latest?.version || ''}`);
+    else if (st.status === 'up-to-date' && prev === 'checking') toast('已是最新版本');
+    else if (st.status === 'unsupported' && prev !== 'unsupported') toast(st.message || '浏览器版刷新页面即可获取最新版本');
+  }
+
+  function bindUpdateUI() {
+    if (!window.CFUpdate) return;
+    window.addEventListener('aifit-update-change', handleUpdateState);
+    $('#btnCheckUpdate')?.addEventListener('click', () => {
+      window.CFUpdate.checkForUpdate({ manual: true });
+    });
+    $('#btnInstallUpdate')?.addEventListener('click', () => {
+      window.CFUpdate.installUpdate();
+    });
+    $('#updateBannerAction')?.addEventListener('click', () => {
+      window.CFUpdate.installUpdate();
+    });
+    $('#updateBannerClose')?.addEventListener('click', () => {
+      window.CFUpdate.dismissBanner();
+    });
+    renderUpdateUI();
+  }
+
   function renderAppVersion() {
     const meta = document.querySelector('meta[name="app-version"]');
     const version = meta ? String(meta.content || '').trim() : '';
@@ -6453,6 +6610,7 @@ ${question}
   function init() {
     load();
     renderAppVersion();
+    bindUpdateUI();
     expireStaleAdvice();
     applyTheme();
     bind();
@@ -6462,6 +6620,7 @@ ${question}
     renderDraft();
     if (window.CFSync && !APK_MODE && location.protocol.startsWith('http')) window.CFSync.proxyBase = location.origin;
     switchTab('log');
+    if (window.CFUpdate) setTimeout(() => window.CFUpdate.maybeAutoCheck(), 1200);
     if (syncReadable() && syncCfg().autoPull) setTimeout(() => doPull(true), 700);
     window.addEventListener('resize', debounce(() => { if (state.tab === 'stats') renderStats(); }, 250));
     window.addEventListener('resize', syncCoachViewport);

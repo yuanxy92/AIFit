@@ -2741,3 +2741,61 @@ body.splash-open { overflow: hidden; }
   }
   .app-splash { transition: none; }
 }
+
+/* 自动更新 */
+.update-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--accent-border);
+  background: linear-gradient(160deg, rgba(var(--accent-rgb), 0.12) 0%, var(--surface) 72%);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+  animation: update-banner-in 0.24s ease both;
+}
+@keyframes update-banner-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.update-banner[hidden] { display: none; }
+.update-banner-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; line-height: 1.35; }
+.update-banner-text strong { font-size: 13px; }
+.update-banner-text span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.update-banner-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.update-banner .mini-btn.primary {
+  background: var(--accent-gradient);
+  border-color: rgba(var(--accent-rgb), 0.9);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.update-banner .mini-btn:disabled { opacity: 0.55; }
+.update-panel {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.update-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.update-panel-head strong { font-size: 13px; }
+.update-panel-head .tip { margin: 4px 0 0; }
+.update-panel-head .btn { flex: 0 0 auto; }
+.update-progress { margin-top: 10px; }
+.update-progress[hidden] { display: none; }
+.update-progress.indeterminate .sync-progress-bar {
+  width: 35%;
+  animation: sync-progress-indeterminate 1.15s ease-in-out infinite;
+}
+.update-details {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--hover-bg);
+}
+.update-details[hidden] { display: none; }
+.update-version-line { font-size: 13px; color: var(--muted); }
+.update-version-line strong { color: var(--text); }
+.update-notes { margin: 8px 0 0; white-space: pre-wrap; max-height: 150px; overflow: auto; }
+.update-details .btn-row { margin-top: 10px; }

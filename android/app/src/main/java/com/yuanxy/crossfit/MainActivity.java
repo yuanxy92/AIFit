@@ -24,6 +24,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private ValueCallback<Uri[]> pendingFiles;
+    private UpdaterBridge updater;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -42,6 +43,8 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         web.setBackgroundColor(0xFF0D1117);
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
+        updater = new UpdaterBridge(this, web);
+        web.addJavascriptInterface(updater, "AIFitUpdater");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -97,6 +100,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (updater != null) updater.onResume();
+    }
+
+    @Override
     public void onBackPressed() {
         if (web != null && web.canGoBack()) {
             web.goBack();
@@ -107,6 +116,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (updater != null) {
+            updater.destroy();
+            updater = null;
+        }
         if (web != null) {
             web.destroy();
             web = null;

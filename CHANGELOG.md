@@ -1,5 +1,14 @@
 # 更新日志
 
+## 1.1.0 — 2026-12-22
+
+- 新增 App 内自动更新：启动后每天最多静默检查一次，发现新版本显示顶部提示，设置页「关于」增加手动检查更新、下载进度和安装入口。
+- macOS 桌面端接入 Tauri updater：构建生成 `.app.tar.gz` 与 `.sig`，通过 GitHub Release 的 `latest.json` 检查更新，下载后校验签名、替换应用并自动重启；DMG 仍用于首次安装。
+- Android 端接入原生更新桥：通过 GitHub Release API 检查版本，原生下载 APK、校验 GitHub 提供的 SHA-256，再调起系统安装器；处理未知来源安装权限并在授权后自动继续。
+- 固定 Android 更新签名配置，沿用与旧版 debug APK 相同的签名证书，保证后续版本可以覆盖安装；Tauri 更新私钥与 Android 签名密钥保存在本机用户目录，不进入仓库。
+- 新增 `scripts/prepare_release.py`（`npm run release:manifest`），自动整理版本化安装包、生成 `latest.json` 与 SHA-256 校验清单；补充自动更新说明文档与回归测试。
+- 版本号升级到 `1.1.0`（Android `versionCode 43`），Service Worker 缓存升级到 `crossfit-app-v81`。
+
 ## 1.0.4 — 2026-12-21
 
 - “建议”页不再在启动时自动调用 AI：如果建议不是今天生成的，启动时清空旧建议并提示“今日建议还没更新”，由用户点击“手动更新”生成。
