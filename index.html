@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <script>document.documentElement.classList.add('js');</script>
-  <meta name="description" content="AIFit 是一个本地优先的个人训练记录工具，支持力量与有氧记录、截图整理、趋势统计和 GitHub 同步。" />
-  <title>AIFit · 智能健身记录</title>
+  <meta name="description" content="AIFit 是一个伪装成健身记录工具的轻量 AI Harness：数据存在自己的 GitHub，分析用自配大模型 API，输入截图与语音文字，完全开源。" />
+  <title>AIFit · 伪装成健身记录工具的 AI Harness</title>
   <link rel="icon" href="assets/icon.png" />
   <style>
     :root {
@@ -406,6 +406,61 @@
     .section-head { max-width: 720px; margin-bottom: 26px; }
     .section-head h2 { margin: 0; font-size: clamp(26px, 3.4vw, 38px); letter-spacing: -0.035em; }
     .section-head p { margin: 10px 0 0; color: var(--muted); }
+    .grad {
+      background: linear-gradient(120deg, var(--accent), var(--green));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    #harness { padding-top: 8px; }
+    .kicker {
+      display: inline-flex; align-items: center; gap: 8px; margin-bottom: 10px;
+      color: var(--accent-strong); font-size: 12px; font-weight: 750;
+      letter-spacing: .12em; text-transform: uppercase;
+    }
+    .kicker::before { content: ""; width: 22px; height: 2px; border-radius: 99px; background: var(--accent); }
+    .harness-board {
+      display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
+      gap: 16px; align-items: stretch;
+    }
+    .harness-points { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .h-point {
+      padding: 20px; border: 1px solid var(--line); border-radius: 22px;
+      background: var(--surface); box-shadow: 0 12px 36px rgba(38, 61, 78, 0.06);
+      transition: transform .28s ease, box-shadow .28s ease, border-color .28s ease;
+    }
+    .h-point:hover { transform: translateY(-3px); box-shadow: 0 18px 42px rgba(38, 61, 78, 0.10); border-color: rgba(70, 109, 137, .20); }
+    .h-point-top { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
+    .h-index {
+      padding: 3px 7px; border-radius: 999px; background: var(--accent-soft);
+      color: var(--accent-strong); font-size: 11px; font-weight: 800; letter-spacing: .06em;
+    }
+    .h-point h3 { margin: 0; font-size: 16px; letter-spacing: -0.015em; }
+    .h-point p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.7; }
+    .harness-console {
+      display: flex; flex-direction: column; gap: 11px; padding: 20px;
+      border: 1px solid rgba(237, 244, 248, 0.10); border-radius: 24px;
+      background: #121d26; color: #e9f2f7;
+      box-shadow: 0 22px 60px rgba(12, 22, 30, 0.24);
+      font-size: 13px; line-height: 1.6;
+    }
+    .console-head { display: flex; align-items: center; gap: 8px; color: #cbdbe5; font-size: 12px; font-weight: 700; letter-spacing: .04em; }
+    .console-dots { display: inline-flex; gap: 4px; margin-right: 2px; }
+    .console-dots i { display: block; width: 6px; height: 6px; border-radius: 50%; background: #41596b; }
+    .console-tag { margin-left: auto; padding: 2px 8px; border-radius: 999px; background: rgba(131, 194, 158, .15); color: #a5d8b9; font-size: 10px; letter-spacing: .04em; }
+    .console-bubble { max-width: 90%; padding: 10px 12px; border-radius: 14px; }
+    .console-bubble.user { align-self: flex-end; background: linear-gradient(135deg, #466d89, #365872); color: #fff; border-bottom-right-radius: 5px; }
+    .console-bubble.answer { background: rgba(145, 184, 209, .12); border: 1px solid rgba(145, 184, 209, .16); color: #dce9f1; border-bottom-left-radius: 5px; }
+    .console-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+    .console-tools span {
+      display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px;
+      border: 1px solid rgba(237, 244, 248, .12); border-radius: 999px;
+      background: rgba(237, 244, 248, .05); color: #cbdbe5; font-size: 11px;
+    }
+    .console-tools b { color: #8fd0aa; font-weight: 700; }
+    .console-flow { margin-top: auto; padding-top: 12px; border-top: 1px dashed rgba(237, 244, 248, .12); color: #9eb2c0; font-size: 11px; }
+    .harness-foot { margin: 16px 0 0; color: var(--muted); font-size: 13px; }
 
     .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
     .feature {
@@ -591,7 +646,7 @@
     .badge::before { animation: dot-pulse 2.8s ease-in-out infinite; }
     .mock-line i { animation: mock-progress 4.8s ease-in-out infinite; }
 
-    .feature, .step, .shot, .privacy-item .check { transition: transform .28s ease, box-shadow .28s ease, border-color .28s ease; }
+    .feature, .step, .shot, .privacy-item .check, .h-point { transition: transform .28s ease, box-shadow .28s ease, border-color .28s ease; }
     .feature:hover, .step:hover { transform: translateY(-3px); box-shadow: 0 18px 42px rgba(38, 61, 78, 0.10); }
     .shot:hover { transform: translateY(-2px); box-shadow: 0 16px 34px rgba(38, 61, 78, 0.14); }
     .privacy-item:hover .check { transform: scale(1.08); }
@@ -607,9 +662,9 @@
       .js .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
       .hero-copy > *, .app-card, .mock-line i, .badge::before,
       .mindset-art::before, .mindset-art::after, .art-frame, .art-spark { animation: none !important; }
-      .feature, .step, .shot, .privacy-item .check, header,
+      .feature, .step, .shot, .privacy-item .check, .h-point, header,
       .art-frame img, .art-dot { transition: none !important; }
-      .feature:hover, .step:hover, .shot:hover, .privacy-item:hover .check,
+      .feature:hover, .step:hover, .shot:hover, .privacy-item:hover .check, .h-point:hover,
       .mindset-art:hover .art-frame img.is-active { transform: none; }
       .art-slide.is-active { transform: scale(1); }
     }
@@ -618,12 +673,13 @@
       .hero { grid-template-columns: 1fr; padding-top: 52px; gap: 34px; }
       .hero-visual { min-height: 360px; order: -1; }
       .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .harness-board { grid-template-columns: 1fr; }
     }
     @media (max-width: 620px) {
       .nav-links a:not(.nav-github) { display: none; }
       .hero { padding-top: 38px; }
       .hero-visual { min-height: 330px; }
-      .grid, .privacy-grid, .steps { grid-template-columns: 1fr; }
+      .grid, .privacy-grid, .steps, .harness-points { grid-template-columns: 1fr; }
       .feature, .step { min-height: auto; }
     }
   </style>
@@ -636,6 +692,7 @@
         <span>AIFit</span>
       </a>
       <nav class="nav-links" aria-label="页面导航">
+        <a href="#harness">Harness</a>
         <a href="#start">快速开始</a>
         <a href="#features">功能</a>
         <a href="#privacy">数据与隐私</a>
@@ -648,11 +705,11 @@
   <main id="top" class="container">
     <section class="hero">
       <div class="hero-copy">
-        <div class="badge">本地优先的个人训练记录工具</div>
-        <h1>把每一次训练，沉淀成可回顾的数据。</h1>
+        <div class="badge">伪装成健身记录工具的 AI Harness</div>
+        <h1>表面是健身记录，<br /><span class="grad">内里是 AI Harness。</span></h1>
         <p class="lead">
-          AIFit 面向力量、跑步、骑行等日常训练，提供记录、截图整理、趋势统计、图片留存和多端同步。
-          界面保持简单，数据优先保存在你自己的设备与仓库中。
+          AIFit 把力量、跑步、骑行和体重记成结构化数据，再交给一个能调用训练工具的轻量 Agent。
+          数据在你自己的 GitHub，分析用你自己配置的大模型 API，输入就是截图、语音和随手一句文字。
         </p>
         <div class="actions">
           <a class="button primary" href="#start">查看快速开始</a>
@@ -665,7 +722,7 @@
         <div class="app-card">
           <div class="app-top">
             <div class="app-name"><img src="assets/icon.png" alt="" /><span>AIFit</span></div>
-            <span class="pill">训练记录</span>
+            <span class="pill">AI Harness</span>
           </div>
           <div class="mock-row">
             <div class="mock-icon">力</div>
@@ -688,9 +745,63 @@
               <span>本地缓存，按需查看高清原图</span>
             </div>
           </div>
+          <div class="mock-row">
+            <div class="mock-icon">AI</div>
+            <div class="mock-copy">
+              <strong>Agent 教练</strong>
+              <span>调用只读工具，按真实记录回答</span>
+            </div>
+          </div>
           <div class="mock-line"><i></i></div>
         </div>
       </div>
+    </section>
+
+    <section id="harness">
+      <div class="section-head reveal">
+        <div class="kicker">MORE THAN A FITNESS LOG</div>
+        <h2>记录是入口，<br />Agent 才是内核。</h2>
+        <p>
+          AIFit 不绑模型厂商，也不把数据锁进云端账号。它用一套很小的 Agent 循环，
+          把截图、语音和文字整理成训练记录，再让模型通过只读工具查询你的真实历史。
+        </p>
+      </div>
+      <div class="harness-board reveal" style="--reveal-delay: 90ms">
+        <div class="harness-points">
+          <article class="h-point">
+            <div class="h-point-top"><span class="h-index">01</span><h3>数据在自己的 GitHub</h3></div>
+            <p>力量、有氧、体重和训练图片按日期保存在你的私有 GitHub 仓库；增量同步、快照与回收站都在本地完成。</p>
+          </article>
+          <article class="h-point">
+            <div class="h-point-top"><span class="h-index">02</span><h3>分析用自配大模型 API</h3></div>
+            <p>不绑定模型厂商。OpenAI 兼容接口、DeepSeek 等按自己的 Key 接入，AI 整理、教练问答和每日建议都由你选择的模型完成。</p>
+          </article>
+          <article class="h-point">
+            <div class="h-point-top"><span class="h-index">03</span><h3>输入就是截图、语音和文字</h3></div>
+            <p>训练截图、语音转写和随手文字直接丢进来，AI 整理成组次、距离、配速和备注；保存前仍由你核对和修改。</p>
+          </article>
+          <article class="h-point">
+            <div class="h-point-top"><span class="h-index">04</span><h3>完全开源，轻量到能读完</h3></div>
+            <p>原生 HTML/CSS/JS 前端；Agent 运行时基于 MIT 开源的 nanoharness，约 33 KB、无运行时依赖，工具与界面都能自己改。</p>
+          </article>
+        </div>
+        <div class="harness-console" role="img" aria-label="AIFit Agent 调用只读训练工具并回答的示意">
+          <div class="console-head">
+            <span class="console-dots"><i></i><i></i><i></i></span>
+            AIFit Agent
+            <span class="console-tag">工具调用示意</span>
+          </div>
+          <div class="console-bubble user">帮我看下最近深蹲和跑步的变化？</div>
+          <div class="console-tools">
+            <span><b>✓</b> 训练概览</span>
+            <span><b>✓</b> 动作历史</span>
+            <span><b>✓</b> 搜索记录</span>
+          </div>
+          <div class="console-bubble answer">先查你的真实记录，再回答进展、差距和下一步建议——不凭记忆猜，也不编数据。</div>
+          <div class="console-flow">截图 / 语音 / 文字 → 结构化记录 → 工具调用 → 有依据的回答</div>
+        </div>
+      </div>
+      <p class="harness-foot reveal">内置 5 个只读训练工具：训练概览、搜索记录、单日详情、动作历史、体重体脂；后续还可以通过 MCP 继续扩展。</p>
     </section>
 
     <section class="mindset" aria-label="产品理念">
@@ -752,7 +863,7 @@
         <article class="feature reveal" style="--reveal-delay: 70ms">
           <div class="emoji">📷</div>
           <h3>截图整理</h3>
-          <p>可结合文字与多张训练截图生成结构化内容，保存前仍由你核对和修改。</p>
+          <p>文字、语音转写和多张训练截图都能直接进入 AI 整理，生成结构化内容，保存前仍由你核对。</p>
         </article>
         <article class="feature reveal" style="--reveal-delay: 140ms">
           <div class="emoji">📈</div>
@@ -772,7 +883,7 @@
         <article class="feature reveal" style="--reveal-delay: 140ms">
           <div class="emoji">💬</div>
           <h3>AI 教练</h3>
-          <p>结合近期训练、指定日期和动作历史回答问题，可使用自己的模型服务配置。</p>
+          <p>通过只读工具查询训练概览、单日记录、动作历史和体重体脂，再结合上下文回答；模型服务由你自己配置。</p>
         </article>
       </div>
     </section>
@@ -878,7 +989,7 @@
 
   <footer>
     <div class="container footer-row">
-      <span>AIFit · 简单、本地优先的训练记录工具</span>
+      <span>AIFit · 伪装成健身记录工具的轻量 AI Harness</span>
       <span>macOS · Android · Web</span>
     </div>
   </footer>
