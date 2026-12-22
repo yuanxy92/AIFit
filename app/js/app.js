@@ -26,10 +26,14 @@
     { id: 'lavender', accent: 'purple' },
     { id: 'rose', accent: 'pink' },
   ];
+  const DARK_THEMES = ['default', 'tokyo-night', 'catppuccin', 'nord', 'dracula', 'rose-pine', 'kanagawa'];
+  const LIGHT_THEMES = ['default', 'tokyo-day', 'catppuccin-latte', 'nord-light', 'gruvbox-light', 'rose-pine-dawn', 'everforest-light'];
 
   const DEFAULT_SETTINGS = {
     phase: '训练记录',
     theme: 'dark',
+    darkTheme: 'default',
+    lightTheme: 'default',
     palette: 'sand',
     accent: 'orange',
     weeklyGoal: 4,
@@ -174,11 +178,15 @@
     const mode = state.settings.theme || 'dark';
     const accent = ACCENT_THEMES.includes(state.settings.accent) ? state.settings.accent : 'orange';
     const palette = PALETTE_THEMES.some((item) => item.id === state.settings.palette) ? state.settings.palette : 'sand';
+    const darkTheme = DARK_THEMES.includes(state.settings.darkTheme) ? state.settings.darkTheme : 'default';
+    const lightTheme = LIGHT_THEMES.includes(state.settings.lightTheme) ? state.settings.lightTheme : 'default';
     const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     const dark = mode === 'dark' || (mode === 'system' && prefersDark);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.dataset.accent = accent;
     document.documentElement.dataset.palette = palette;
+    document.documentElement.dataset.darkTheme = dark ? darkTheme : 'default';
+    document.documentElement.dataset.lightTheme = dark ? 'default' : lightTheme;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       const metaColor = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
@@ -2684,6 +2692,29 @@ ${question}
     </div>`;
   }
 
+  const COACH_TOOL_LABELS = {
+    get_training_summary: '训练概览',
+    search_workouts: '搜索训练记录',
+    get_workout: '单日训练记录',
+    get_exercise_history: '动作历史',
+    get_body_metrics: '体重体脂',
+  };
+
+  function coachToolLabel(name) {
+    return COACH_TOOL_LABELS[name] || name || '训练数据';
+  }
+
+  function coachToolTraceHTML(msg) {
+    const trace = Array.isArray(msg?.toolTrace) ? msg.toolTrace : [];
+    if (!trace.length) return '';
+    const items = trace.map((item) => {
+      const status = item.status === 'running' ? '查询中' : (item.status === 'error' ? '失败' : '已查询');
+      const cls = item.status === 'running' ? 'running' : (item.status === 'error' ? 'error' : 'done');
+      return `<span class="coach-tool-chip ${cls}">${esc(coachToolLabel(item.name))} · ${status}</span>`;
+    }).join('');
+    return `<div class="coach-tool-trace">${items}</div>`;
+  }
+
   function coachMessageHTML(msg, index) {
     const role = msg.role === 'user' ? '我' : 'AI 教练';
     const attachmentHtml = Array.isArray(msg.attachments) && msg.attachments.length
@@ -2693,6 +2724,7 @@ ${question}
       ? `${attachmentHtml}${esc(msg.content)}`
       : renderMarkdownLite(msg.content || '');
     const warning = msg.warning ? `<div class="coach-warning">${esc(msg.warning)}</div>` : '';
+    const toolTrace = msg.role === 'assistant' ? coachToolTraceHTML(msg) : '';
     const citations = Array.isArray(msg.citations) && msg.citations.length
       ? `<div class="coach-citations">参考日期：${msg.citations.slice(0, 10).map(esc).join('、')}</div>`
       : '';
@@ -2707,7 +2739,7 @@ ${question}
       <div class="coach-actions"><button type="button" class="mini-btn" data-coach-act="edit" data-index="${index}">编辑后重发</button></div>` : '';
     return `<div class="coach-msg ${msg.role}" data-index="${index}">
       <div class="coach-role">${role}</div>
-      <div class="coach-bubble ${msg.error ? 'error' : ''}">${body}${warning}${citations}${diag}${feedback}${edit}</div>
+      <div class="coach-bubble ${msg.error ? 'error' : ''}">${body}${toolTrace}${warning}${citations}${diag}${feedback}${edit}</div>
     </div>`;
   }
 
@@ -2742,6 +2774,7 @@ ${question}
     if (!force && now - coachLastRender < 120) return;
     coachLastRender = now;
     bubble.innerHTML = renderMarkdownLite(msg.content || '')
+      + coachToolTraceHTML(msg)
       + (msg.warning ? `<div class="coach-warning">${esc(msg.warning)}</div>` : '');
     scrollCoachToBottom();
   }
@@ -2870,23 +2903,81 @@ ${question}
         }
       }
 
-      const finalText = await AI.chatStream(cfg, {
-        system: coachSystemPrompt(),
-        messages: apiMessages,
-        effort: coachEffort,
-        signal: coachAbort.signal,
-        onReasoning: (text) => { reasoning = text; },
-        onDelta: (full) => {
-          content = full;
-          const msg = coachMessages[assistantIndex];
-          if (msg) {
-            msg.content = content;
-            updateCoachBubble(assistantIndex);
-          }
-        },
-        onWarning: (text) => { warning = text; },
-        onUsage: (data) => { usage = data; },
-      });
+      let finalText = '';
+      let agentUsed = false;
+      let agentTrace = [];
+      const agentAvailable = typeof CFAgent !== 'undefined' && CFAgent.isAvailable(cfg);
+      if (agentAvailable) {
+        try {
+          const result = await CFAgent.runCoach({
+            cfg,
+            system: coachSystemPrompt(),
+            messages: apiMessages,
+            effort: coachEffort,
+            signal: coachAbort.signal,
+            getEntries: () => state.entries,
+            onDelta: (full) => {
+              content = full;
+              const msg = coachMessages[assistantIndex];
+              if (msg) {
+                msg.content = content;
+                updateCoachBubble(assistantIndex);
+              }
+            },
+            onToolEvent: (event) => {
+              const msg = coachMessages[assistantIndex];
+              if (!msg) return;
+              msg.toolTrace = event.trace || [];
+              updateCoachBubble(assistantIndex, event.type === 'tool_result');
+              if (event.type === 'tool_call') {
+                setCoachStatus(`正在查询：${coachToolLabel(event.item?.name)}…`);
+              }
+            },
+            onUsage: (data) => {
+              if (!data) return;
+              usage = {
+                prompt_tokens: data.inputTokens,
+                completion_tokens: data.outputTokens,
+                prompt_cache_hit_tokens: data.prompt_cache_hit_tokens,
+                prompt_cache_miss_tokens: data.prompt_cache_miss_tokens,
+              };
+            },
+          });
+          finalText = result.finalText || content;
+          agentUsed = true;
+          agentTrace = Array.isArray(result.trace) ? result.trace : [];
+        } catch (e) {
+          const canFallback = e?.name !== 'AbortError'
+            && !String(content || '').trim()
+            && typeof CFAgent.shouldFallback === 'function'
+            && CFAgent.shouldFallback(e);
+          if (!canFallback) throw e;
+          reasoning = '';
+          usage = null;
+          warning = '当前模型不支持工具调用，已切换普通对话。';
+          setCoachStatus('当前模型不支持工具调用，切换普通对话…');
+        }
+      }
+
+      if (!agentUsed) {
+        finalText = await AI.chatStream(cfg, {
+          system: coachSystemPrompt(),
+          messages: apiMessages,
+          effort: coachEffort,
+          signal: coachAbort.signal,
+          onReasoning: (text) => { reasoning = text; },
+          onDelta: (full) => {
+            content = full;
+            const msg = coachMessages[assistantIndex];
+            if (msg) {
+              msg.content = content;
+              updateCoachBubble(assistantIndex);
+            }
+          },
+          onWarning: (text) => { warning = text; },
+          onUsage: (data) => { usage = data; },
+        });
+      }
 
       content = finalText || content;
       const hitTokens = Number(usage?.prompt_cache_hit_tokens ?? usage?.prompt_tokens_details?.cached_tokens);
@@ -2901,10 +2992,11 @@ ${question}
       doneMsg.pending = false;
       doneMsg.warning = warning;
       doneMsg.error = false;
+      doneMsg.toolTrace = agentTrace.length ? agentTrace : (doneMsg.toolTrace || []);
       doneMsg.citations = recall.dates;
       doneMsg.diagnostics = [
         cfg.model || '未知模型',
-        `${coachEffort} 思考`,
+        agentUsed ? `工具调用 ${agentTrace.length} 次` : `${coachEffort} 思考`,
         `召回 ${recall.dates.length} 天`,
         Number.isFinite(promptTokens) ? `输入 ${promptTokens} tokens` : '',
         cacheText,
@@ -3052,6 +3144,37 @@ ${question}
     const themeMode = s.theme || 'dark';
     const accentMode = ACCENT_THEMES.includes(s.accent) ? s.accent : 'orange';
     const paletteMode = PALETTE_THEMES.some((item) => item.id === s.palette) ? s.palette : 'sand';
+    const darkThemeMode = DARK_THEMES.includes(s.darkTheme) ? s.darkTheme : 'default';
+    const lightThemeMode = LIGHT_THEMES.includes(s.lightTheme) ? s.lightTheme : 'default';
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const darkNow = themeMode === 'dark' || (themeMode === 'system' && prefersDark);
+    const specialDark = darkNow && darkThemeMode !== 'default';
+    const specialLight = !darkNow && lightThemeMode !== 'default';
+    const specialTheme = specialDark || specialLight;
+    $$('#darkThemePicker [data-dark-theme]').forEach((btn) => {
+      const active = btn.dataset.darkTheme === darkThemeMode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    $$('#lightThemePicker [data-light-theme]').forEach((btn) => {
+      const active = btn.dataset.lightTheme === lightThemeMode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    const baseControls = $('#basePaletteControls');
+    if (baseControls) baseControls.hidden = specialTheme;
+    const darkHint = $('#darkThemeHint');
+    if (darkHint) {
+      darkHint.textContent = specialDark
+        ? '当前使用精选深色主题配色；切回“默认”可继续调整基础配色与强调色。'
+        : '默认跟随基础配色；选择精选主题会自动切到深色。';
+    }
+    const lightHint = $('#lightThemeHint');
+    if (lightHint) {
+      lightHint.textContent = specialLight
+        ? '当前使用精选浅色主题配色；切回“默认”可继续调整基础配色与强调色。'
+        : '默认跟随基础配色；选择精选主题会自动切到浅色。';
+    }
     $$('#palettePicker [data-palette]').forEach((btn) => {
       const active = btn.dataset.palette === paletteMode;
       btn.classList.toggle('active', active);
@@ -3375,6 +3498,28 @@ ${question}
     $$('#themeMode [data-theme]').forEach((btn) => {
       btn.onclick = () => {
         state.settings.theme = btn.dataset.theme;
+        applyTheme();
+        save();
+        renderSettings();
+        renderCurrentView();
+      };
+    });
+    $$('#darkThemePicker [data-dark-theme]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = DARK_THEMES.includes(btn.dataset.darkTheme) ? btn.dataset.darkTheme : 'default';
+        state.settings.darkTheme = id;
+        state.settings.theme = 'dark';
+        applyTheme();
+        save();
+        renderSettings();
+        renderCurrentView();
+      };
+    });
+    $$('#lightThemePicker [data-light-theme]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = LIGHT_THEMES.includes(btn.dataset.lightTheme) ? btn.dataset.lightTheme : 'default';
+        state.settings.lightTheme = id;
+        state.settings.theme = 'light';
         applyTheme();
         save();
         renderSettings();

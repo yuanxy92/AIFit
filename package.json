@@ -6,11 +6,16 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "tauri": "tauri",
-    "desktop:dev": "tauri dev",
-    "desktop:build": "TAURI_SIGNING_PRIVATE_KEY=\"${TAURI_SIGNING_PRIVATE_KEY:-$HOME/.config/aifit/updater.key}\" tauri build",
-    "release:manifest": "python3 scripts/prepare_release.py"
+    "desktop:dev": "npm run agent:build && tauri dev",
+    "desktop:build": "npm run agent:build && TAURI_SIGNING_PRIVATE_KEY=\"${TAURI_SIGNING_PRIVATE_KEY:-$HOME/.config/aifit/updater.key}\" tauri build",
+    "release:manifest": "python3 scripts/prepare_release.py",
+    "agent:build": "node scripts/build-agent.mjs"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2"
+    "@tauri-apps/cli": "^2",
+    "esbuild": "^0.25.0"
+  },
+  "dependencies": {
+    "nanoharness": "^2.1.0"
   }
 }

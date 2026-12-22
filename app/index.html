@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="dark" data-dark-theme="default" data-light-theme="default">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
@@ -18,20 +18,46 @@
     var mode = (saved.settings && saved.settings.theme) || 'dark';
     var accent = (saved.settings && saved.settings.accent) || 'orange';
     var palette = (saved.settings && saved.settings.palette) || 'sand';
+    var darkTheme = (saved.settings && saved.settings.darkTheme) || 'default';
+    var lightTheme = (saved.settings && saved.settings.lightTheme) || 'default';
     var accents = ['green', 'blue', 'orange', 'purple', 'pink'];
     var palettes = ['sand', 'mist', 'mint', 'lavender', 'rose'];
+    var darkThemeBg = {
+      'default': '#171310',
+      'tokyo-night': '#1a1b26',
+      'catppuccin': '#1e1e2e',
+      'nord': '#2e3440',
+      'dracula': '#282a36',
+      'rose-pine': '#191724',
+      'kanagawa': '#1f1f28'
+    };
+    var lightThemeBg = {
+      'default': '#f7f2ec',
+      'tokyo-day': '#e9eaf0',
+      'catppuccin-latte': '#eff1f5',
+      'nord-light': '#eceff4',
+      'gruvbox-light': '#f9f3df',
+      'rose-pine-dawn': '#faf4ed',
+      'everforest-light': '#f7f3e3'
+    };
     if (accents.indexOf(accent) === -1) accent = 'orange';
     if (palettes.indexOf(palette) === -1) palette = 'sand';
+    if (!Object.prototype.hasOwnProperty.call(darkThemeBg, darkTheme)) darkTheme = 'default';
+    if (!Object.prototype.hasOwnProperty.call(lightThemeBg, lightTheme)) lightTheme = 'default';
     var dark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.dataset.accent = accent;
     document.documentElement.dataset.palette = palette;
+    document.documentElement.dataset.darkTheme = dark ? darkTheme : 'default';
+    document.documentElement.dataset.lightTheme = dark ? 'default' : lightTheme;
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = dark ? '#171310' : '#f7f2ec';
+    if (meta) meta.content = dark ? darkThemeBg[darkTheme] : lightThemeBg[lightTheme];
   } catch (e) {
     document.documentElement.dataset.theme = 'dark';
     document.documentElement.dataset.accent = 'orange';
     document.documentElement.dataset.palette = 'sand';
+    document.documentElement.dataset.darkTheme = 'default';
+    document.documentElement.dataset.lightTheme = 'default';
   }
 })();
 </script>
@@ -429,8 +455,73 @@
         <button type="button" data-theme="light">浅色</button>
         <button type="button" data-theme="dark">深色</button>
       </div>
-      <div class="accent-head">配色风格</div>
-      <div class="accent-picker" id="palettePicker" role="radiogroup" aria-label="配色风格">
+      <div class="accent-head">深色主题 <span class="head-note">选择后自动切到深色</span></div>
+      <div class="theme-grid" id="darkThemePicker" role="radiogroup" aria-label="深色主题">
+        <button type="button" class="theme-card" data-dark-theme="default" role="radio">
+          <i class="theme-swatch" style="--t-bg:#171310;--t-card:#2c251f;--t-text:#f7f0e8;--t-accent:#e6b184"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>默认</strong><small>基础配色</small>
+        </button>
+        <button type="button" class="theme-card" data-dark-theme="tokyo-night" role="radio">
+          <i class="theme-swatch" style="--t-bg:#1a1b26;--t-card:#24283b;--t-text:#c0caf5;--t-accent:#7aa2f7"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>东京夜</strong><small>Tokyo Night</small>
+        </button>
+        <button type="button" class="theme-card" data-dark-theme="catppuccin" role="radio">
+          <i class="theme-swatch" style="--t-bg:#1e1e2e;--t-card:#313244;--t-text:#cdd6f4;--t-accent:#cba6f7"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>猫布奇诺</strong><small>Catppuccin Mocha</small>
+        </button>
+        <button type="button" class="theme-card" data-dark-theme="nord" role="radio">
+          <i class="theme-swatch" style="--t-bg:#2e3440;--t-card:#3b4252;--t-text:#eceff4;--t-accent:#88c0d0"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>北极圈</strong><small>Nord</small>
+        </button>
+        <button type="button" class="theme-card" data-dark-theme="dracula" role="radio">
+          <i class="theme-swatch" style="--t-bg:#282a36;--t-card:#44475a;--t-text:#f8f8f2;--t-accent:#bd93f9"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>德古拉</strong><small>Dracula</small>
+        </button>
+        <button type="button" class="theme-card" data-dark-theme="rose-pine" role="radio">
+          <i class="theme-swatch" style="--t-bg:#191724;--t-card:#26233a;--t-text:#e0def4;--t-accent:#c4a7e7"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>暮光玫瑰</strong><small>Rosé Pine</small>
+        </button>
+        <button type="button" class="theme-card" data-dark-theme="kanagawa" role="radio">
+          <i class="theme-swatch" style="--t-bg:#1f1f28;--t-card:#2a2a37;--t-text:#dcd7ba;--t-accent:#7e9cd8"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>神奈川</strong><small>Kanagawa</small>
+        </button>
+      </div>
+      <p class="tip" id="darkThemeHint">默认跟随基础配色；选择精选主题会自动切到深色。</p>
+      <div class="accent-head">浅色主题 <span class="head-note">选择后自动切到浅色</span></div>
+      <div class="theme-grid" id="lightThemePicker" role="radiogroup" aria-label="浅色主题">
+        <button type="button" class="theme-card" data-light-theme="default" role="radio">
+          <i class="theme-swatch" style="--t-bg:#f7f2ec;--t-card:#fffdf9;--t-text:#302821;--t-accent:#cf9868"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>默认</strong><small>基础配色</small>
+        </button>
+        <button type="button" class="theme-card" data-light-theme="tokyo-day" role="radio">
+          <i class="theme-swatch" style="--t-bg:#e9eaf0;--t-card:#ffffff;--t-text:#2f3552;--t-accent:#2470d8"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>东京晨</strong><small>Tokyo Night Day</small>
+        </button>
+        <button type="button" class="theme-card" data-light-theme="catppuccin-latte" role="radio">
+          <i class="theme-swatch" style="--t-bg:#eff1f5;--t-card:#ffffff;--t-text:#4c4f69;--t-accent:#8839ef"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>拿铁猫</strong><small>Catppuccin Latte</small>
+        </button>
+        <button type="button" class="theme-card" data-light-theme="nord-light" role="radio">
+          <i class="theme-swatch" style="--t-bg:#eceff4;--t-card:#fbfcfe;--t-text:#2e3440;--t-accent:#53759f"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>极昼</strong><small>Nord Light</small>
+        </button>
+        <button type="button" class="theme-card" data-light-theme="gruvbox-light" role="radio">
+          <i class="theme-swatch" style="--t-bg:#f9f3df;--t-card:#fffaf0;--t-text:#3c3836;--t-accent:#af3a03"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>暖纸</strong><small>Gruvbox Light</small>
+        </button>
+        <button type="button" class="theme-card" data-light-theme="rose-pine-dawn" role="radio">
+          <i class="theme-swatch" style="--t-bg:#faf4ed;--t-card:#fffaf3;--t-text:#575279;--t-accent:#816b9d"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>晨雾玫瑰</strong><small>Rosé Pine Dawn</small>
+        </button>
+        <button type="button" class="theme-card" data-light-theme="everforest-light" role="radio">
+          <i class="theme-swatch" style="--t-bg:#f7f3e3;--t-card:#fffdf4;--t-text:#44514d;--t-accent:#5f7222"><span class="swatch-row"><span class="swatch-dot"></span><span class="swatch-line"></span></span><span class="swatch-row"><span class="swatch-line short"></span><span class="swatch-pill"></span></span></i>
+          <strong>晨林</strong><small>Everforest Light</small>
+        </button>
+      </div>
+      <p class="tip" id="lightThemeHint">默认跟随基础配色；选择精选主题会自动切到浅色。</p>
+      <div id="basePaletteControls">
+        <div class="accent-head">基础配色</div>
+        <div class="accent-picker" id="palettePicker" role="radiogroup" aria-label="基础配色">
         <button type="button" class="accent-option palette-option" data-palette="sand" role="radio"><i class="palette-dot" style="--p-bg:#f7f2ec;--p-accent:#cf9868"></i><span>暖沙</span></button>
         <button type="button" class="accent-option palette-option" data-palette="mist" role="radio"><i class="palette-dot" style="--p-bg:#eef4f7;--p-accent:#759eb9"></i><span>雾蓝</span></button>
         <button type="button" class="accent-option palette-option" data-palette="mint" role="radio"><i class="palette-dot" style="--p-bg:#edf6f0;--p-accent:#73a987"></i><span>薄荷</span></button>
@@ -445,7 +536,8 @@
         <button type="button" class="accent-option" data-accent="purple" role="radio"><i class="accent-dot" style="--dot:#a088c0"></i><span>薰衣紫</span></button>
         <button type="button" class="accent-option" data-accent="pink" role="radio"><i class="accent-dot" style="--dot:#cf8292"></i><span>蜜桃粉</span></button>
       </div>
-      <p class="tip">每套配色会一起调整背景、卡片和强调色；也可以在下方单独改强调色。选择会保存在本机。</p>
+      <p class="tip">每套基础配色会一起调整背景、卡片和强调色；也可以在下方单独改强调色。选择会保存在本机。</p>
+      </div>
     </div>
 
     <div class="card">
@@ -624,6 +716,9 @@
 <script src="./js/core.js"></script>
 <script src="./js/charts.js"></script>
 <script src="./js/ai.js"></script>
+<script src="./vendor/nanoharness.bundle.js"></script>
+<script src="./js/agent-tools.js"></script>
+<script src="./js/agent.js"></script>
 <script src="./js/dayfile.js"></script>
 <script src="./js/sync.js"></script>
 <script src="./js/update.js"></script>

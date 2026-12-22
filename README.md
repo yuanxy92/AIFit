@@ -92,9 +92,11 @@ AIFit 是一个**完全开源、轻量、AI 原生**的个人训练记录工具�
 
 **应用内更新**：安装 1.1.0 及以上版本后，启动时会每天自动检查一次新版本；设置 → 关于 → 应用更新 可以手动检查、下载并安装。macOS 首次安装仍可能遇到 Gatekeeper 提示，Android 首次安装仍需允许未知来源；后续更新在 App 内完成。实现与发布流程见 [自动更新说明](docs/AUTO_UPDATE.md)。
 
-**浏览器运行**：前端无构建步骤，可直接启动本地服务：
+**浏览器运行**：首次运行需安装依赖并生成 AI 教练使用的 `nanoharness` 运行时（只做打包，不修改上游源码；依赖升级后重跑 `npm run agent:build` 即可）：
 
 ```bash
+npm install
+npm run agent:build
 cd app
 python3 serve.py
 ```
@@ -125,7 +127,7 @@ npm test
 
 ## 许可
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目基于 [MIT License](LICENSE) 开源。AI 教练的工具调用循环使用 [nanoharness](https://github.com/buildwithnikhil/nanoharness)（MIT License），通过依赖接入并在构建时生成浏览器运行时。内置深色与浅色主题的配色参考了 [Tokyo Night](https://github.com/folke/tokyonight.nvim)、[Catppuccin](https://catppuccin.com/palette/)、[Nord](https://www.nordtheme.com/)、[Dracula](https://draculatheme.com/)、[Rosé Pine](https://rosepinetheme.com/)、[Kanagawa](https://github.com/rebelot/kanagawa.nvim)、[Gruvbox](https://github.com/morhetz/gruvbox) 和 [Everforest](https://github.com/sainnhe/everforest) 的公开调色板。
 
 ---
 
