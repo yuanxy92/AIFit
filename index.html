@@ -521,6 +521,35 @@
     }
     .tutorial-note strong { color: var(--text); }
 
+    .contact {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      padding: clamp(24px, 4vw, 38px);
+      background: var(--surface);
+      box-shadow: 0 12px 36px rgba(38, 61, 78, 0.06);
+    }
+    .contact h2 { margin: 0; font-size: clamp(25px, 3vw, 34px); letter-spacing: -0.03em; }
+    .contact p { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+    .contact-links { display: flex; flex-wrap: wrap; gap: 12px; }
+    .contact-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--surface-solid);
+      font-size: 14px;
+      font-weight: 650;
+      transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
+    }
+    .contact-link:hover { transform: translateY(-2px); border-color: var(--accent); box-shadow: 0 10px 22px rgba(38, 61, 78, 0.10); }
+
     footer {
       padding: 28px 0 42px;
       color: var(--muted);
@@ -610,6 +639,7 @@
         <a href="#start">快速开始</a>
         <a href="#features">功能</a>
         <a href="#privacy">数据与隐私</a>
+        <a href="#contact">联系</a>
         <a class="nav-github" href="https://github.com/yuanxy92/AIFit" target="_blank" rel="noopener noreferrer">GitHub</a>
       </nav>
     </div>
@@ -828,6 +858,19 @@
             <span class="check">✓</span>
             <p><strong>使用外部服务时遵循对应配置。</strong>AI 请求与 GitHub 同步会连接你填写的服务地址和仓库。</p>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="contact">
+      <div class="contact reveal">
+        <div>
+          <h2>联系与反馈</h2>
+          <p>发现问题或有功能建议，欢迎通过邮件或 GitHub Issues 联系。</p>
+        </div>
+        <div class="contact-links">
+          <a class="contact-link" href="mailto:yuanxy92@gmail.com">✉️ yuanxy92@gmail.com</a>
+          <a class="contact-link" href="https://github.com/yuanxy92/AIFit/issues" target="_blank" rel="noopener noreferrer">🐛 GitHub Issues</a>
         </div>
       </div>
     </section>
