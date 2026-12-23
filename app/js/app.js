@@ -4497,7 +4497,7 @@ ${question}
       }
     });
     if (inList) out += '</ul>';
-    return out;
+    return `<div class="md-render" data-no-i18n>${out}</div>`;
   }
   function inline(t) {
     return esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`(.+?)`/g, '<code>$1</code>');

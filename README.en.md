@@ -46,7 +46,7 @@ AIFit is a **fully open-source, lightweight, AI-native** personal training log. 
 
 Send a screenshot, say a sentence or write a short training note, and AI turns it into structured training records, statistics and coaching suggestions for you to review and save.
 
-**Current version: v1.5.3** · [View changes](CHANGELOG.md) · [Download for Android / macOS](https://github.com/yuanxy92/AIFit/releases/latest)
+**Current version: v1.5.4** · [View changes](CHANGELOG.md) · [Download for Android / macOS](https://github.com/yuanxy92/AIFit/releases/latest)
 
 ## Why AIFit
 

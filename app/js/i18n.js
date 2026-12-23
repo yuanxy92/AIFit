@@ -107,7 +107,8 @@
     '📷 上传截图': '📷 Upload screenshots',
     'AI 解析并保存': 'AI parse & save', '清空': 'Clear',
     '保存时会先交给 AI 整理成标准训练数据，原始描述和截图仍会保留；AI 不可用时可重试，或显式选择暂时原样保存。': 'On save, AI formats it into standard training data while preserving your text and screenshots. If AI is unavailable, retry or explicitly save as-is.',
-    '训练记录': 'Training log', '选择问 AI': 'Select for AI', '日期': 'Date',
+    '累计下降': 'Total descent', '有氧训练压力': 'Cardio training load', '最大摄氧量': 'VO2 max', '恢复心率': 'Recovery HR',
+    '偏低': 'Low', '偏高': 'High', '正常': 'Normal', '适中': 'Moderate', '训练记录': 'Training log', '选择问 AI': 'Select for AI', '日期': 'Date',
     '全部': 'All', '力量': 'Strength', '有氧': 'Cardio', '身体': 'Body', '有图': 'With images',
     '从': 'From', '到': 'To', '重置': 'Reset', '清除筛选': 'Clear filters', '继续 AI 整理': 'Continue AI cleanup',
     '逐条分析': 'Analyze one by one', '已选 0 天': '0 days selected', '全选当前列表': 'Select all', '问 AI': 'Ask AI', '取消': 'Cancel',
@@ -204,7 +205,49 @@
     '半马备赛计划': 'Half-marathon race plan', '本周完成': 'This week', '跑量': 'Mileage', '参考记录': 'Reference runs',
     '质量跑': 'Quality run', '轻松跑': 'Easy run', '长距离': 'Long run', '力量训练': 'Strength',
     '心率区间': 'Heart-rate zones', '马拉松': 'Marathon', '节奏': 'Threshold', '间歇': 'Intervals',
-    '问 AI 训练建议': 'Ask AI for training advice', '较': 'vs', '周前快': 'weeks ago, faster by', '周前慢': 'weeks ago, slower by'
+    '问 AI 训练建议': 'Ask AI for training advice', '较': 'vs', '周前快': 'weeks ago, faster by', '周前慢': 'weeks ago, slower by',
+    '动作': 'Exercise', '组次': 'Sets × reps', '项目': 'Type', '距离': 'Distance', '配速': 'Pace', '最快': 'Best',
+    '步频': 'Cadence', '步/分钟': 'spm', '踏频': 'Cadence', '爬升': 'Elevation', '功率': 'Power', '热量': 'Calories',
+    '详细指标': 'Detailed metrics', '最大步频': 'Max cadence', '平均步频': 'Avg cadence',
+    '平均触地时间': 'Avg ground contact', '最短触地时间': 'Min ground contact',
+    '平均垂直振幅': 'Avg vertical oscillation', '最大垂直振幅': 'Max vertical oscillation',
+    '左侧触地平衡': 'Left contact balance', '右侧触地平衡': 'Right contact balance',
+    '平均步幅': 'Avg stride length', '累计步数': 'Total steps', '训练负荷': 'Training load', '恢复时间': 'Recovery time',
+    '平均速度': 'Avg speed', '最高速度': 'Max speed', '坡度': 'Incline', '阻力': 'Resistance', '步数': 'Steps',
+    '分段明细': 'Splits', '分段': 'Split', '用时': 'Time', '心率': 'Heart rate',
+    '户外跑': 'Outdoor Run', '跑步机': 'Treadmill', '单车': 'Cycling', '划船机': 'Rowing', '椭圆机': 'Elliptical',
+    '跳绳': 'Jump Rope', '其他有氧': 'Other Cardio', '徒步': 'Hiking',
+    '胸': 'Chest', '背': 'Back', '腿': 'Legs', '肩': 'Shoulders', '臂': 'Arms', '核心': 'Core', '其他': 'Other',
+    '负荷合理吗': 'Is load reasonable?', '有氧变化': 'Cardio changes', '力量进展': 'Strength progress',
+    '体重变化': 'Weight changes', '下周安排': 'Next week plan', '如何开始记录': 'How to start',
+    '消耗热量': 'Calories burned', '有氧记录汇总 kcal': 'From logged cardio (kcal)', '有氧记录汇总': 'From logged cardio',
+    '累计爬升': 'Total elevation', '按近 28 天记录': 'Based on last 28 days', '数据不足 7 天': 'Less than 7 days of data',
+    '含力量时长估算': 'Includes estimated strength time', '按记录时长': 'Logged time only',
+    '连续训练': 'Training streak', '近 7 天': 'Last 7 days', '周均': 'Weekly average', '急慢性负荷比': 'Acute:chronic load ratio',
+    '数据不足': 'Not enough data', '近两天肌群组数': 'Muscle-group sets (last 2 days)',
+    '近两天没有力量训练记录。': 'No strength training in the last two days.',
+    '最近跑步分段漂移（正值为后段变慢或心率上升）': 'Recent run drift (positive = slower or higher HR late in run)',
+    '近 28 天': 'Last 28 days', '手动生成': 'Manual', 'AI 生成中': 'AI generating',
+    '正在生成…': 'Generating…', '正在生成 AI 建议…': 'Generating AI advice…',
+    '正在生成 AI 处方…': 'Generating AI plan…', '正在结合近期训练安排今日处方…': 'Building today’s plan from recent training…',
+    '正在结合最近训练生成今日重点…': 'Generating today’s focus from recent training…',
+    '今天还没生成今日重点，点击刷新结合最近训练生成。': 'No focus yet today. Refresh to generate one from recent training.',
+    '更新中…': 'Updating…', '刷新': 'Refresh', '生成中…': 'Generating…',
+    '还没有生成练后分析。需要时点击“手动更新”，由 AI 结合最新训练记录生成。': 'No post-workout analysis yet. Tap “Update now” to generate one from the latest training.',
+    '点击右上角“手动更新”': 'tap “Update now” in the top right',
+    '提交时会先检查远端版本。': 'Remote versions are checked before committing.',
+    '提交时会先检查远端版本，并自动上传待传图片。': 'Remote versions are checked before committing, and pending images upload automatically.',
+    '图片会在提交时自动压缩并上传。': 'Images are compressed and uploaded automatically on commit.',
+    '这些日期还没有远端版本；首次提交会在 GitHub 上创建对应文件。': 'These dates have no remote version yet; the first commit creates the files on GitHub.',
+    '本机待同步': 'Local changes pending', '尚未同步的日期': 'Dates not synced yet',
+    '不再显示': 'Hide', '加载更多': 'Load more', '收起': 'Collapse', '展开': 'Expand',
+    '累计下降': 'Total descent', '有氧训练压力': 'Cardio training load', '最大摄氧量': 'VO2 max', '恢复心率': 'Recovery HR',
+    '偏低': 'Low', '偏高': 'High', '正常': 'Normal', '适中': 'Moderate', '训练记录': 'Training log', '统计': 'Stats', '建议': 'Insights', '设置': 'Settings', '教练对话': 'Coach chat',
+    '我': 'Me', 'AI 教练': 'AI Coach', '重试': 'Retry', '有用': 'Helpful', '不准': 'Not helpful', '编辑后重发': 'Edit & resend',
+    '这份分析是用另一种语言生成的。点击下方按钮按当前语言重新生成。': 'This analysis was generated in another language. Tap below to regenerate it in the current language.',
+    '这份处方是用另一种语言生成的。点击下方按钮按当前语言重新生成。': 'This plan was generated in another language. Tap below to regenerate it in the current language.',
+    '重新生成处方': 'Regenerate plan', '重新生成': 'Regenerate', '重新尝试': 'Try again',
+    '还没有今日处方。选择可用时长后点击生成，AI 会给出热身、主训练和调整方案。': 'No plan for today yet. Pick your available time and generate; AI will outline warm-up, main work and adjustments.'
   };
 
   var ATTR_EN = {
@@ -215,8 +258,33 @@
     '搜索动作、有氧、备注、重量或日期': 'Search exercises, cardio, notes, weight or date'
   };
 
+  var TERM = {
+    '户外跑': 'Outdoor Run', '跑步机': 'Treadmill', '单车': 'Cycling', '划船机': 'Rowing', '椭圆机': 'Elliptical',
+    '跳绳': 'Jump Rope', '其他有氧': 'Other Cardio', '徒步': 'Hiking',
+    '胸': 'Chest', '背': 'Back', '腿': 'Legs', '肩': 'Shoulders', '臂': 'Arms', '核心': 'Core', '其他': 'Other',
+    '最大步频': 'Max cadence', '平均步频': 'Avg cadence', '平均触地时间': 'Avg ground contact',
+    '最短触地时间': 'Min ground contact', '平均垂直振幅': 'Avg vertical oscillation',
+    '最大垂直振幅': 'Max vertical oscillation', '左侧触地平衡': 'Left contact balance',
+    '右侧触地平衡': 'Right contact balance', '平均步幅': 'Avg stride length', '累计步数': 'Total steps',
+    '训练负荷': 'Training load', '恢复时间': 'Recovery time', '平均速度': 'Avg speed', '最高速度': 'Max speed',
+    '坡度': 'Incline', '阻力': 'Resistance', '步数': 'Steps', '踏频': 'Cadence', '功率': 'Power'
+  };
+
   var RULES = [
     [/^近 (\d+) 天$/, 'Last $1 days'], [/^(\d+) 天$/, '$1 days'], [/^(\d+) 周$/, '$1 weeks'],
+    [/^力量 (\d+) 个动作 · (.+)$/, 'Strength · $1 exercises · $2'],
+    [/^有氧 (.+)$/, function (_, s) { return 'Cardio ' + s.replace(/户外跑|跑步机|单车|划船机|椭圆机|跳绳|其他有氧|徒步/g, function (k) { return TERM[k] || k; }); }],
+    [/^均 (\d+)$/, 'Avg $1'], [/^高 (\d+)$/, 'Max $1'], [/^低 (\d+)$/, 'Min $1'],
+    [/^(\d+) 分$/, '$1 min'], [/^(\d+) 项$/, '$1 items'], [/^(\d+) 段$/, '$1 splits'],
+    [/^力量 (\d+)分 · 有氧 (\d+)分$/, 'Strength $1m · Cardio $2m'],
+    [/^(\d+) 天记录等待提交$/, '$1 days pending commit'],
+    [/^(\d+) 天记录$/, '$1 days'],
+    [/^(\d+) 张图片$/, '$1 images'],
+    [/^(\d+) 天尚未首次提交，或在最近同步后有修改；下次提交前会先合并远端。$/, '$1 days not committed yet or changed since the last sync; remote changes merge before the next commit.'],
+    [/^(\d+) 天记录 · (\d+) 个力量动作 · (\d+) 条有氧$/, '$1 days · $2 strength exercises · $3 cardio entries'],
+    [/^展开其余 (\d+) 天$/, 'Show remaining $1 days'],
+    [/^展开其余 (\d+) 项$/, 'Show remaining $1 items'],
+    [/^含估算 · (\d+) 组$/, 'Includes estimates · $1 sets'],
     [/^已选 (\d+) 天$/, '$1 days selected'], [/^已选 (\d+) 条$/, '$1 selected'], [/^共 (\d+) 条$/, '$1 entries'],
     [/^第 (\d+) 周$/, 'Week $1'], [/^第 (\d+) 天$/, 'Day $1'], [/^(\d+) 次$/, '$1 sessions'],
     [/^(\d+) 分钟$/, '$1 min'], [/^(\d+) 小时$/, '$1 h'], [/^(\d+) 秒$/, '$1 s'],
@@ -229,13 +297,28 @@
     [/^数据不足 (\d+) 天$/, 'Not enough data ($1 days)'], [/^近 12 周 · (\d+) 天$/, 'Last 12 weeks · $1 days'],
     [/^(\d+)月$/, '$1'], [/^(\d+) 次\/周 · 共 (\d+) 次$/, '$1 / week · $2 total'],
     [/^力量容量 · (\d+) 组$/, 'Strength volume · $1 sets'], [/^有氧分钟 · (\d+) km$/, 'Cardio minutes · $1 km'],
-    [/^对话 (\d+)$/, 'Chat $1'], [/^0 \/ 1 已启用$/, '0 / 1 enabled']
+    [/^力量 (.+) · 有氧 (.+)$/, 'Strength $1 · Cardio $2'],
+    [/^次\/周 · 共 (\d+) 次$/, 'per week · $1 total'],
+    [/^有氧分钟 · ([\d.]+) km$/, 'Cardio minutes · $1 km'],
+    [/^今日 · (\d+) 分钟$/, 'Today · $1 min'],
+    [/^(\d{2})\/(\d{2}) · (\d+) 分钟$/, '$1/$2 · $3 min'],
+    [/^(\d+) 分 (\d+) 秒$/, '$1m $2s'],
+    [/^(\d+(?:\.\d+)?) 步\/分钟$/, '$1 spm'],
+    [/^(\d+(?:\.\d+)?) 毫秒$/, '$1 ms'],
+    [/^(\d+(?:\.\d+)?) 厘米$/, '$1 cm'],
+    [/^(\d+(?:\.\d+)?) 米$/, '$1 m'],
+    [/^(\d+) 步$/, '$1 steps'],
+    [/^(\d+(?:\.\d+)?) 公里\/小时$/, '$1 km/h'],
+    [/^(\d+) 毫升\/公斤\/分钟$/, '$1 mL/kg/min'],
+    [/^(\d+)分 (\d+)秒$/, '$1m $2s'],
+    [/^已休息 (\d+) 天$/, '$1 rest days'], [/^分段明细 · (\d+) 段$/, 'Splits · $1'], [/^最高 (\d+) · 最低 — bpm$/, 'Max $1 · Min — bpm'], [/^对话 (\d+)$/, 'Chat $1'], [/^0 \/ 1 已启用$/, '0 / 1 enabled']
   ];
 
   function dirty(node) {
     var p = node && node.parentNode;
     if (!p || p.nodeType !== 1) return false;
-    if (p.closest && p.closest('script,style,textarea,code,pre,.no-i18n,[data-no-i18n],.entry-note,.entry-original,.coach-message,.chat-bubble')) return true;
+    if (p.closest && p.closest('script,style,textarea,code,pre,.no-i18n,[data-no-i18n],.entry-note,.entry-original,.chat-bubble')) return true;
+    if (p.closest && p.closest('.coach-bubble') && !p.closest('button,.btn,.mini-btn,.coach-actions,.coach-citations,.proposal-actions,.proposal-batch-actions')) return true;
     return false;
   }
 
@@ -246,9 +329,38 @@
     var core = m[2];
     if (!/[\u4e00-\u9fff]/.test(core)) return text;
     if (Object.prototype.hasOwnProperty.call(EN, core)) return m[1] + EN[core] + m[3];
+    if (Object.prototype.hasOwnProperty.call(TERM, core)) return m[1] + TERM[core] + m[3];
     for (var i = 0; i < RULES.length; i++) {
       if (RULES[i][0].test(core)) return m[1] + core.replace(RULES[i][0], RULES[i][1]) + m[3];
     }
+    // Local stats summaries are multi-sentence text nodes; translate known sentence templates in place.
+    var out = core;
+    var subs = [
+      [/共 (\d+) 次训练、(.+?)，其中力量 (\d+) 次、有氧 (\d+) 次。/g, 'Total: $1 sessions, $2 (strength $3, cardio $4).'],
+      [/训练次数较上一周期增加 (\d+)%。/g, 'Sessions increased $1% vs previous period.'],
+      [/训练次数较上一周期减少 (\d+)%。/g, 'Sessions decreased $1% vs previous period.'],
+      [/力量容量上升 (\d+)%。/g, 'Strength volume increased $1%.'],
+      [/力量容量下降 (\d+)%。/g, 'Strength volume decreased $1%.'],
+      [/最新体重 ([\d.]+) kg。/g, 'Latest weight $1 kg.'],
+      [/体重增加 ([\d.]+) kg。/g, 'Weight increased $1 kg.'],
+      [/体重下降 ([\d.]+) kg。/g, 'Weight decreased $1 kg.'],
+      [/体重持平 ([\d.]+) kg。/g, 'Weight unchanged ($1 kg).'],
+      [/最近 7 天力量容量约为前 4 周周均的 ([\d.]+) 倍，注意睡眠和疲劳，避免连续大幅加量。/g, 'Strength volume over the last 7 days is about $1× the prior 4-week weekly average; watch sleep and fatigue and avoid repeated large jumps.'],
+      [/最近已约 (\d+) 天没有训练记录，恢复时优先降低首组重量或缩短有氧距离。/g, 'No training logged for about $1 days; on return, lower the first set weight or shorten cardio.'],
+      [/(.+?) 近期估算 1RM 变化不大，可检查组次安排、恢复和动作质量。/g, '$1: estimated 1RM has changed little recently; check set/rep setup, recovery and technique.'],
+      [/自重/g, 'BW'],
+      [/(\d+)分 (\d+)秒/g, '$1m $2s'],
+      [/(\d+)小时(\d+)分/g, '$1h $2m'],
+      [/(\d+) 组 \/ (\d+) 次 · 含估算/g, '$1 sets / $2 reps · incl. estimates'],
+      [/(\d+) 组 \/ (\d+) 次/g, '$1 sets / $2 reps'],
+      [/最高 (\d+) · 最低 — bpm/g, 'Max $1 · Min — bpm'],
+      [/分段明细 · (\d+) 段/g, 'Splits · $1'],
+      [/已休息 (\d+) 天/g, '$1 rest days'],
+      [/次训练/g, 'sessions'],
+      [/按近 (\d+) 天记录/g, 'Based on last $1 days']
+    ];
+    for (var j = 0; j < subs.length; j++) out = out.replace(subs[j][0], subs[j][1]);
+    if (out !== core) return m[1] + out + m[3];
     return text;
   }
 
@@ -340,6 +452,8 @@
 
   window.CFI18n = {
     get lang() { return lang; },
+    get isEnglish() { return lang === 'en'; },
+    term: function (text) { return lang === 'en' ? (TERM[text] || EN[text] || text) : text; },
     t: function (text) { return translateText(text); },
     setLang: setLang,
     apply: walk,
