@@ -1,0 +1,11 @@
+{
+  "version": "1.5.4",
+  "notes": "AIFit 1.5.4\n\nUI fixes for the English interface:\n- Complete missing English UI strings for training cards, metric labels and units, local stats summaries, load/recovery cards, sync diagnostics, empty states and action buttons.\n- Keep AI-generated Chinese content unchanged; UI-generated text now follows the selected language.\n\n中文更新：\n- 补齐英文界面遗漏的 UI 文案，包括记录卡片字段与指标名、统计页本地速览与负荷说明、同步诊断状态、建议页空状态和操作按钮。\n- 大模型生成的中文内容保持原文，不翻译、不隐藏；界面本身生成的文字在英文模式下统一显示英文。\n- Android versionCode 55；macOS / Android 重新构建。",
+  "pub_date": "2026-12-23T16:32:39Z",
+  "platforms": {
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRUEFYMnpONFRCUktPa1hsdmo3TGNicnhkUzRxKzY1cGpkVVRqNlBpZHRxUGliRVFxcXhwZW1hNHJEMzkwa25kNXVhYXFDNFlUNkpQR3FVQmsvMW1QVW1xblJnQXpTcGdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDQzNTUxCWZpbGU6QUlGaXQuYXBwLnRhci5negl2ZXJzaW9uOjEuNS40CmxncnBJZ1c1RjZ1UG4zenhZZTJzMElSUFhDNkFMejA4QXJadXljcU44RSsvTVhNMDBNN1BEcm9sWU5YbCtNeENRNkZzVUozNURiMGhVbldnVXE3S0FBPT0K",
+      "url": "https://aifit.xiaoyunyuan.net/downloads/AIFit-1.5.4-mac-arm64.app.tar.gz"
+    }
+  }
+}
