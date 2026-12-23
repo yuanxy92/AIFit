@@ -576,6 +576,53 @@
     }
     .tutorial-note strong { color: var(--text); }
 
+    .changelog-list { display: grid; gap: 14px; }
+    .log-release {
+      display: grid;
+      grid-template-columns: 132px minmax(0, 1fr);
+      gap: 20px;
+      padding: 22px;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      background: var(--surface);
+      box-shadow: 0 12px 36px rgba(38, 61, 78, 0.06);
+      transition: transform .28s ease, box-shadow .28s ease, border-color .28s ease;
+    }
+    .log-release:hover {
+      transform: translateY(-3px);
+      border-color: color-mix(in srgb, var(--accent) 24%, var(--line));
+      box-shadow: 0 18px 42px rgba(38, 61, 78, 0.10);
+    }
+    .log-release.latest {
+      border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+      background:
+        linear-gradient(135deg, rgba(117, 158, 185, 0.14), transparent 44%),
+        var(--surface);
+    }
+    .log-meta { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+    .log-version {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+    }
+    .log-date { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .log-latest-tag {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(95, 146, 117, 0.16);
+      color: var(--green);
+      font-size: 11px;
+      font-weight: 750;
+    }
+    .log-body h3 { margin: 0 0 6px; font-size: 18px; letter-spacing: -0.02em; }
+    .log-body p { margin: 0; color: var(--muted); font-size: 14px; }
+
     .contact {
       display: flex;
       align-items: center;
@@ -662,9 +709,9 @@
       .js .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
       .hero-copy > *, .app-card, .mock-line i, .badge::before,
       .mindset-art::before, .mindset-art::after, .art-frame, .art-spark { animation: none !important; }
-      .feature, .step, .shot, .privacy-item .check, .h-point, header,
+      .feature, .step, .shot, .privacy-item .check, .h-point, .log-release, header,
       .art-frame img, .art-dot { transition: none !important; }
-      .feature:hover, .step:hover, .shot:hover, .privacy-item:hover .check, .h-point:hover,
+      .feature:hover, .step:hover, .shot:hover, .privacy-item:hover .check, .h-point:hover, .log-release:hover,
       .mindset-art:hover .art-frame img.is-active { transform: none; }
       .art-slide.is-active { transform: scale(1); }
     }
@@ -681,6 +728,8 @@
       .hero-visual { min-height: 330px; }
       .grid, .privacy-grid, .steps, .harness-points { grid-template-columns: 1fr; }
       .feature, .step { min-height: auto; }
+      .log-release { grid-template-columns: 1fr; gap: 10px; padding: 18px; }
+      .log-meta { flex-direction: row; align-items: center; flex-wrap: wrap; }
     }
   </style>
 </head>
@@ -695,6 +744,7 @@
         <a href="#harness">Harness</a>
         <a href="#start">快速开始</a>
         <a href="#features">功能</a>
+        <a href="#changelog">升级日志</a>
         <a href="#privacy">数据与隐私</a>
         <a href="#contact">联系</a>
         <a class="nav-github" href="https://github.com/yuanxy92/AIFit" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -886,6 +936,80 @@
           <p>通过只读工具查询训练概览、单日记录、动作历史和体重体脂，再结合上下文回答；模型服务由你自己配置。</p>
         </article>
       </div>
+    </section>
+
+    <section id="changelog">
+      <div class="section-head reveal">
+        <div class="kicker">CHANGELOG</div>
+        <h2>几个大版本，<br />一步步长成现在这样。</h2>
+        <p>只摘录影响使用方式的主要升级，完整记录保留在 GitHub。</p>
+      </div>
+      <div class="changelog-list">
+        <article class="log-release latest reveal" style="--reveal-delay: 0ms">
+          <div class="log-meta">
+            <span class="log-version">v1.5.0</span>
+            <span class="log-date">2026-12-23</span>
+            <span class="log-latest-tag">最新</span>
+          </div>
+          <div class="log-body">
+            <h3>AI 教练体验成型</h3>
+            <p>多对话支持自定义菜单与思考强度切换，首次回复后自动生成短标题，也可以直接在对话里改标题；同时修复 Android 更新检查和手机端教练页布局。</p>
+          </div>
+        </article>
+        <article class="log-release reveal" style="--reveal-delay: 60ms">
+          <div class="log-meta">
+            <span class="log-version">v1.4.0</span>
+            <span class="log-date">2026-12-23</span>
+          </div>
+          <div class="log-body">
+            <h3>周报与按需挂件</h3>
+            <p>新增 AI 周报/月报并直接提交到 GitHub；加入可启停的挂件机制和半马跑步专项；统一训练时长口径，支持从截图时间轴估算并回填历史记录时长。</p>
+          </div>
+        </article>
+        <article class="log-release reveal" style="--reveal-delay: 120ms">
+          <div class="log-meta">
+            <span class="log-version">v1.3.0</span>
+            <span class="log-date">2026-12-23</span>
+          </div>
+          <div class="log-body">
+            <h3>可确认的 AI 执行</h3>
+            <p>AI 教练可以写入训练记录、备注、身体数据和长期备忘，所有修改先生成待确认卡片；新增“AI 今日重点”和工具结果卡片，训练日边界统一为每天 04:00。</p>
+          </div>
+        </article>
+        <article class="log-release reveal" style="--reveal-delay: 180ms">
+          <div class="log-meta">
+            <span class="log-version">v1.2.0</span>
+            <span class="log-date">2026-12-23</span>
+          </div>
+          <div class="log-body">
+            <h3>Agent 与多主题</h3>
+            <p>接入 nanoharness，AI 教练通过 5 个只读工具查询真实训练数据；新增 6 套精选深色主题与 6 套浅色主题，深浅主题分别保存。</p>
+          </div>
+        </article>
+        <article class="log-release reveal" style="--reveal-delay: 240ms">
+          <div class="log-meta">
+            <span class="log-version">v1.1.0</span>
+            <span class="log-date">2026-12-22</span>
+          </div>
+          <div class="log-body">
+            <h3>应用内自动更新</h3>
+            <p>macOS 接入 Tauri updater，Android 接入原生 APK 下载、校验与安装；支持每日静默检查、手动检查、下载进度和安装取消后重试。</p>
+          </div>
+        </article>
+        <article class="log-release reveal" style="--reveal-delay: 300ms">
+          <div class="log-meta">
+            <span class="log-version">v1.0.0</span>
+            <span class="log-date">2026-12-18</span>
+          </div>
+          <div class="log-body">
+            <h3>首个公开正式版</h3>
+            <p>训练记录、搜索筛选、统计热力图、AI 建议与练前处方、启动动画和基础同步体验成型，后续版本都在这个底座上继续生长。</p>
+          </div>
+        </article>
+      </div>
+      <p class="tutorial-note reveal">
+        想看每一次修复和细节？完整更新记录在 <a href="https://github.com/yuanxy92/AIFit/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer"><strong>CHANGELOG.md</strong></a>。
+      </p>
     </section>
 
     <section id="start">
