@@ -34,7 +34,7 @@ android/app/build/outputs/apk/release/app-release-unsigned.apk
 
 ## 提交 F-Droid
 
-先向 F-Droid 的 RFP（Request For Packaging）仓库提交申请，附上源码、许可证、构建说明和 `fdroid/com.yuanxy.crossfit.yml`。维护者确认 Tauri/WebView 项目的构建方式后，再把元数据提交到 `fdroiddata` 仓库。
+先向 F-Droid 的 RFP（Request For Packaging）仓库提交申请，附上源码、许可证、构建说明和 `fdroid/com.yuanxy.crossfit.yml`。维护者确认 Android WebView 壳的 Gradle 构建方式后，再把元数据提交到 `fdroiddata` 仓库。
 
 - RFP：<https://gitlab.com/fdroid/rfp/-/issues/new>
 - 提交文档：<https://gitlab.com/fdroid/fdroid-website/blob/master/_docs/Submitting_to_F-Droid_Quick_Start_Guide.md>
