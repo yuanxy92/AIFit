@@ -1,11 +1,11 @@
 {
-  "version": "1.5.4",
-  "notes": "AIFit 1.5.4\n\nUI fixes for the English interface:\n- Complete missing English UI strings for training cards, metric labels and units, local stats summaries, load/recovery cards, sync diagnostics, empty states and action buttons.\n- Keep AI-generated Chinese content unchanged; UI-generated text now follows the selected language.\n\n中文更新：\n- 补齐英文界面遗漏的 UI 文案，包括记录卡片字段与指标名、统计页本地速览与负荷说明、同步诊断状态、建议页空状态和操作按钮。\n- 大模型生成的中文内容保持原文，不翻译、不隐藏；界面本身生成的文字在英文模式下统一显示英文。\n- Android versionCode 55；macOS / Android 重新构建。",
-  "pub_date": "2026-12-23T16:32:39Z",
+  "version": "1.5.5",
+  "notes": "AIFit 1.5.5\n\nUpdate downloads now prefer the official GitHub Pages mirror:\n- Android downloads from https://aifit.xiaoyunyuan.net/downloads/ first and falls back to GitHub Release if needed; both sources are verified with SHA-256.\n- macOS updater manifests point to the official mirror; Tauri signature verification is unchanged.\n- Homepage download buttons point to the mirror, avoiding GitHub release-assets CDN failures on some networks.\n\n中文更新：\n- Android 更新优先从官网 GitHub Pages 镜像下载 APK，镜像失败时自动回退 GitHub Release，两个来源均校验 SHA-256。\n- macOS 更新清单中的安装包地址改为官网镜像，继续校验 Tauri 签名。\n- 主页下载按钮指向官网镜像，并将 APK、DMG、更新包与清单同步镜像到 GitHub Pages，避免 GitHub Release 资产 CDN 在部分网络下下载失败。\n- Android versionCode 56；macOS / Android 重新构建。",
+  "pub_date": "2026-12-23T16:57:22Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRUEFYMnpONFRCUktPa1hsdmo3TGNicnhkUzRxKzY1cGpkVVRqNlBpZHRxUGliRVFxcXhwZW1hNHJEMzkwa25kNXVhYXFDNFlUNkpQR3FVQmsvMW1QVW1xblJnQXpTcGdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDQzNTUxCWZpbGU6QUlGaXQuYXBwLnRhci5negl2ZXJzaW9uOjEuNS40CmxncnBJZ1c1RjZ1UG4zenhZZTJzMElSUFhDNkFMejA4QXJadXljcU44RSsvTVhNMDBNN1BEcm9sWU5YbCtNeENRNkZzVUozNURiMGhVbldnVXE3S0FBPT0K",
-      "url": "https://aifit.xiaoyunyuan.net/downloads/AIFit-1.5.4-mac-arm64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRUEFYMnpONFRCUlBiSXNKclBoMmFxTVZoR1dTemNiUDNVa1RQYW1DcFh4N082Rnh0OHIzRFE3d0NiQXZ3NTJIdjJDZ0RwS2dRaTN3OE9RUUkzVnArT1BmOXlTZVlaQkE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDQ1MDMyCWZpbGU6QUlGaXQuYXBwLnRhci5negl2ZXJzaW9uOjEuNS41CmtDQ2RXdE5pZ1huZW1vK2ZLbk9RZWdCb3ozK0g2WFJjLzl5UUgvVjYxRm1xcXY2dWFiSE1ScmVJWWtOOUxhVTBmNDk2UU9xWmE0ODFycTNrNUJGOUNBPT0K",
+      "url": "https://aifit.xiaoyunyuan.net/downloads/AIFit-1.5.5-mac-arm64.app.tar.gz"
     }
   }
 }

@@ -1,0 +1,4 @@
+2e6e3d114ef456e32e9eee036746f306dedb50f9c6d083f30aeddad20d253f52  AIFit-1.5.5-android.apk
+e78cd8c4e162f428b8e09bd678f4599f547fb10dfddb7476af21ec06bc5cb5fa  AIFit-1.5.5-mac-arm64.app.tar.gz
+7f668b1289b8513efa6669bb7fb3156a90479ab733f3f8c554ba3f297e708c87  AIFit-1.5.5-mac-arm64.app.tar.gz.sig
+d3cd5e14cc6de22256a56a1267bd01daa319a4582cc76b9ed3cf7700fb1a1756  AIFit-1.5.5-mac-arm64.dmg
