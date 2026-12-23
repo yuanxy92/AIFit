@@ -84,6 +84,25 @@ function sse(res, chunks) {
   res.end('data: [DONE]\n\n');
 }
 
+test('get_running_focus 会返回按比赛日期生成的备赛计划', async () => {
+  const originalToday = global.CF.todayISO;
+  global.CF.todayISO = () => '2026-12-23';
+  try {
+    const tools = global.CFAgentTools.createTools(() => sampleEntries, {
+      getSettings: () => ({ raceDate: '2027-02-01', weeklyGoal: 4 }),
+    });
+    const result = await tools.find((t) => t.name === 'get_running_focus').run({}, {});
+    assert.equal(result.hasData, true);
+    assert.ok(result.备赛计划);
+    assert.equal(result.备赛计划.阶段, '强化期');
+    assert.equal(result.备赛计划.倒计时天, 40);
+    assert.ok(Array.isArray(result.备赛计划.本周安排));
+    assert.ok(result.备赛计划.本周安排.length >= 3);
+  } finally {
+    global.CF.todayISO = originalToday;
+  }
+});
+
 test('Agent 会发起工具调用、回传结果并生成最终回答', async () => {
   const bodies = [];
   const server = http.createServer(async (req, res) => {

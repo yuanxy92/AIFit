@@ -1891,13 +1891,19 @@
     }
     const cfg = aiCfg();
     const aiAvailable = !!(cfg.apiKey && cfg.model);
+    const today = CF.todayISO();
     const ctx = {
       entries: state.entries,
       settings: state.settings,
       goal: state.settings.goalText || '',
-      today: CF.todayISO(),
+      raceDate: state.settings.raceDate || '',
+      weeklyGoal: state.settings.weeklyGoal,
+      today,
       aiAvailable,
-      runningFocus: CF.runningFocus(state.entries, { goal: state.settings.goalText || '', today: CF.todayISO() }),
+      runningFocus: CF.runningFocus(state.entries, {
+        goal: state.settings.goalText || '', raceDate: state.settings.raceDate || '',
+        weeklyGoal: state.settings.weeklyGoal, today,
+      }),
     };
     box.innerHTML = ids.map((id) => {
       const def = CFWidgets.get(id);
@@ -1914,12 +1920,27 @@
 
   function askWidgetAi(id) {
     if (id !== 'running-focus') return;
-    const data = CF.runningFocus(state.entries, { goal: state.settings.goalText || '' });
+    const today = CF.todayISO();
+    const data = CF.runningFocus(state.entries, {
+      goal: state.settings.goalText || '', raceDate: state.settings.raceDate || '',
+      weeklyGoal: state.settings.weeklyGoal, today,
+    });
     if (!data.hasData) { toast(data.reason || '还没有足够的跑步记录'); return; }
     const target = data.targetHalfText
       ? `，目标半马 ${data.targetHalfText}（目标配速 ${CF.fmtPace(data.targetPace)}）`
       : '';
-    askAboutCurrentStats(`请结合半马跑步挂件与统计数据给训练建议：当前半马等价预测 ${data.predictedHalfText}（基于 ${data.basis.date} ${data.basis.kind} ${data.basis.km} km，配速 ${CF.fmtPace(data.basis.pace)}）${target}。请说明预测的可信度和限制，并给出未来 4 周的配速区间安排、长距离/节奏/间歇比例、力量配合和风险提醒。`);
+    const basisRuns = Array.isArray(data.basisRuns) ? data.basisRuns : [];
+    const basisText = basisRuns.length > 1
+      ? `综合近 90 天 ${basisRuns.length} 次跑步：${basisRuns.map((r) => `${r.date} ${r.kind} ${r.km} km 配速 ${CF.fmtPace(r.pace)}`).join('、')}`
+      : `基于 ${data.basis.date} ${data.basis.kind} ${data.basis.km} km，配速 ${CF.fmtPace(data.basis.pace)}`;
+    const planText = data.plan
+      ? `；本周备赛计划为${data.plan.phaseLabel}${data.plan.hasRace ? `（距比赛 ${data.plan.daysLeft} 天）` : ''}，已完成 ${data.plan.completed}/${data.plan.total}，安排：${data.plan.sessions.map((s) => `${s.label}${s.done ? '（已完成）' : '（待完成）'}`).join('、')}`
+      : '';
+    const trend = data.trend;
+    const trendText = trend && trend.deltaSec != null
+      ? `；近 ${Math.max(1, Math.round(CF.diffDays(trend.last.date, trend.first.date) / 7))} 周半马预测变化 ${trend.deltaSec < 0 ? '快' : '慢'} ${CF.fmtDur(Math.abs(trend.deltaSec))}${trend.best5k ? `，5 km 最好 ${trend.best5k.text}` : ''}${trend.best10k ? `，10 km 最好 ${trend.best10k.text}` : ''}`
+      : '';
+    askAboutCurrentStats(`请结合半马跑步挂件与统计数据给训练建议：当前半马等价预测 ${data.predictedHalfText}（${basisText}）${target}${planText}${trendText}。请说明预测的可信度和限制，并给出未来 4 周的配速区间安排、长距离/节奏/间歇比例、力量配合和风险提醒。`);
   }
 
   // ---------- AI 周报 / 月报 ----------
@@ -1943,7 +1964,10 @@
       .filter((e) => e.date >= period.from && e.date <= period.to)
       .sort((a, b) => (a.date < b.date ? 1 : -1));
     const load = CF.trainingLoad(state.entries, { today: period.to });
-    const rf = CF.runningFocus(state.entries, { goal: state.settings.goalText || '', today: period.to });
+    const rf = CF.runningFocus(state.entries, {
+      goal: state.settings.goalText || '', raceDate: state.settings.raceDate || '',
+      weeklyGoal: state.settings.weeklyGoal, today: period.to,
+    });
     return {
       请求类型: 'period_report',
       当前日期: CF.todayISO(),
@@ -1962,7 +1986,28 @@
       目标: state.settings.goalText || '',
       教练长期备忘: state.settings.coachMemory || '',
       半马跑步挂件: rf.hasData
-        ? { 半马等价预测: rf.predictedHalfText, 预测基准: rf.basis, 目标半马: rf.targetHalfText || null }
+        ? {
+          半马等价预测: rf.predictedHalfText,
+          参考次数: rf.basisCount || (rf.basisRuns || []).length || 1,
+          参考记录: (rf.basisRuns || []).map((r) => ({
+            日期: r.date, 项目: r.kind, 距离km: r.km, 配速: CF.fmtPace(r.pace), 半马等价: CF.fmtDur(r.halfSec),
+          })),
+          预测基准: rf.basis,
+          目标半马: rf.targetHalfText || null,
+          备赛计划: rf.plan ? {
+            比赛日期: rf.plan.raceDate || null,
+            阶段: rf.plan.phaseLabel,
+            倒计时天: rf.plan.daysLeft,
+            本周完成: `${rf.plan.completed}/${rf.plan.total}`,
+            本周跑量km: rf.plan.weekRunsKm,
+            本周安排: rf.plan.sessions.map((s) => ({ 内容: s.label, 目标: s.target, 已完成: s.done })),
+          } : null,
+          预测趋势: rf.trend && rf.trend.points.length > 1 ? {
+            起点: `${rf.trend.first.date} ${rf.trend.first.text}`,
+            当前: `${rf.trend.last.date} ${rf.trend.last.text}`,
+            变化秒: rf.trend.deltaSec,
+          } : null,
+        }
         : { 说明: rf.reason },
       主要力量成绩: CF.prList(state.entries).slice(0, 8).map((p) => ({
         动作: p.exercise,
@@ -3111,6 +3156,7 @@
           signal,
           getEntries: getEntries || (() => state.entries),
           getProfile: () => state.settings.coachMemory || '',
+          getSettings: () => state.settings,
           onDelta,
           onToolEvent,
           onUsage,
@@ -3872,6 +3918,7 @@ ${question}
             signal: coachAbort.signal,
             getEntries: () => state.entries,
             getProfile: () => state.settings.coachMemory || '',
+            getSettings: () => state.settings,
             onProposal: ({ item, proposals }) => {
               const msg = coachMessages[assistantIndex];
               if (!msg) return;
@@ -5237,6 +5284,17 @@ ${question}
       const btn = ev.target.closest('[data-widget-ask]');
       if (!btn) return;
       askWidgetAi(btn.dataset.widgetAsk || '');
+    });
+    $('#statsWidgets')?.addEventListener('change', (ev) => {
+      const input = ev.target.closest('[data-running-plan-date]');
+      if (!input) return;
+      const val = /^\d{4}-\d{2}-\d{2}$/.test(String(input.value || '')) ? String(input.value) : '';
+      if (val === String(state.settings.raceDate || '')) return;
+      state.settings.raceDate = val;
+      state.profileUpdatedAt.raceDate = new Date().toISOString();
+      save();
+      schedulePush();
+      renderWidgets();
     });
     $('#btnGenerateReport')?.addEventListener('click', () => { void generatePeriodReport(); });
     $('#reportPeriod')?.addEventListener('change', (ev) => {

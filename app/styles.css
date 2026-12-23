@@ -3325,6 +3325,59 @@ body.splash-open { overflow: hidden; }
   font-variant-numeric: tabular-nums; letter-spacing: -0.01em;
 }
 .run-focus-meta { font-size: 11px; color: var(--muted); text-align: right; }
+.run-focus-sources {
+  display: grid; gap: 5px; padding: 8px 10px; border: 1px dashed var(--line);
+  border-radius: 10px; background: var(--surface-2);
+}
+.run-focus-sources-title { font-size: 10px; color: var(--dim); }
+.run-focus-source-list { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.run-focus-source {
+  font-size: 10px; color: var(--muted); white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.run-trend {
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card);
+}
+.run-trend-head { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; }
+.run-trend-delta { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.run-trend-svg { display: block; width: 100%; height: 88px; margin-top: 2px; overflow: visible; }
+.run-trend-line { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.run-trend-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
+.run-trend-label { fill: var(--muted); font-size: 10px; }
+.run-trend-empty { padding: 15px 0 8px; font-size: 11px; color: var(--muted); text-align: center; }
+.run-pb-row {
+  display: flex; flex-wrap: wrap; gap: 5px 14px; padding-top: 8px; margin-top: 4px;
+  border-top: 1px dashed var(--line); font-size: 11px; color: var(--muted);
+}
+.run-pb-row b { color: var(--text); font-variant-numeric: tabular-nums; }
+.run-plan {
+  display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--surface-2);
+}
+.run-plan-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.run-plan-phase { display: block; margin-top: 2px; font-size: 14px; color: var(--text); }
+.run-plan-date-label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.run-plan-date-label input {
+  max-width: 136px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--card); color: var(--text); font: inherit; font-size: 11px;
+}
+.run-plan-note { font-size: 11px; line-height: 1.45; color: var(--muted); }
+.run-plan-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--muted); }
+.run-plan-bar { flex: 1 1 80px; min-width: 60px; height: 5px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.run-plan-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--green)); }
+.run-plan-list { display: grid; gap: 6px; }
+.run-plan-row {
+  display: flex; align-items: flex-start; gap: 8px; padding: 7px 8px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--card);
+}
+.run-plan-check {
+  flex: 0 0 auto; display: grid; place-items: center; width: 18px; height: 18px;
+  border: 1px solid var(--line); border-radius: 50%; color: var(--muted); font-size: 11px;
+}
+.run-plan-row.done .run-plan-check { color: #fff; background: var(--green); border-color: transparent; }
+.run-plan-copy { min-width: 0; }
+.run-plan-copy b { display: block; font-size: 12px; color: var(--text); }
+.run-plan-copy small { display: block; margin-top: 1px; font-size: 11px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .run-focus-target {
   flex-basis: 100%; padding-top: 5px; border-top: 1px dashed var(--line);
   font-size: 12px; color: var(--muted);

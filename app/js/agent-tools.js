@@ -64,6 +64,7 @@
     if (!H || !H.defineTool) throw new Error('nanoharness 运行时尚未加载');
     const entries = () => (Array.isArray(getEntries()) ? getEntries() : []);
     const getProfile = typeof options.getProfile === 'function' ? options.getProfile : () => '';
+    const getSettings = typeof options.getSettings === 'function' ? options.getSettings : () => ({});
     const propose = typeof options.propose === 'function' ? options.propose : null;
 
     function pendingProposal(input) {
@@ -394,17 +395,31 @@
 
       H.defineTool({
         name: 'get_running_focus',
-        description: '读取半马跑步挂件分析：基于近 90 天 3 km 以上跑步估算半马等价成绩、目标配速与配速/心率区间。适合回答“半马能跑多少”“目标配速是多少”“半马跑步挂件怎么看”。预测仅供参考，没有记录的数据不要编造。',
+        description: '读取半马跑步挂件分析：综合近 90 天多次 3 km 以上跑步估算半马等价成绩、目标配速、备赛计划、预测趋势与配速/心率区间。适合回答“半马能跑多少”“目标配速是多少”“本周怎么练”“半马跑步挂件怎么看”。计划和预测仅供参考，没有记录的数据不要编造。',
         schema: {
           type: 'object',
           properties: {},
           additionalProperties: false,
         },
         run() {
-          const rf = CF.runningFocus(entries(), { today: CF.todayISO() });
+          const st = getSettings() || {};
+          const rf = CF.runningFocus(entries(), {
+            today: CF.todayISO(),
+            raceDate: st.raceDate || '',
+            weeklyGoal: st.weeklyGoal,
+          });
           if (!rf.hasData) return { hasData: false, 说明: rf.reason };
+          const basisRuns = Array.isArray(rf.basisRuns) ? rf.basisRuns : [];
           return {
             hasData: true,
+            参考次数: rf.basisCount || basisRuns.length || 1,
+            参考记录: basisRuns.map((r) => ({
+              日期: r.date,
+              项目: r.kind,
+              距离km: r.km,
+              配速: CF.fmtPace(r.pace),
+              半马等价: CF.fmtDur(r.halfSec),
+            })),
             基准: {
               日期: rf.basis.date,
               项目: rf.basis.kind,
@@ -419,7 +434,24 @@
             配速区间: rf.paceRows,
             心率区间: rf.hrZones,
             记录最高心率: rf.observedHrMax,
-            说明: '基于近 90 天 3 km 以上跑步按 Riegel 公式折算，仅供参考；心率区间按记录中最高心率估算。',
+            备赛计划: rf.plan ? {
+              比赛日期: rf.plan.raceDate || null,
+              阶段: rf.plan.phaseLabel,
+              倒计时天: rf.plan.daysLeft,
+              本周完成: `${rf.plan.completed}/${rf.plan.total}`,
+              本周跑量km: rf.plan.weekRunsKm,
+              本周力量次数: rf.plan.weekStrengthCount,
+              本周安排: rf.plan.sessions.map((s) => ({ 内容: s.label, 目标: s.target, 已完成: s.done })),
+            } : null,
+            预测趋势: rf.trend && rf.trend.points.length > 1 ? {
+              周数: Math.max(1, Math.round(CF.diffDays(rf.trend.last.date, rf.trend.first.date) / 7)),
+              起点: { 日期: rf.trend.first.date, 半马: rf.trend.first.text },
+              当前: { 日期: rf.trend.last.date, 半马: rf.trend.last.text },
+              变化秒: rf.trend.deltaSec,
+              '5km最好': rf.trend.best5k ? { 成绩: rf.trend.best5k.text, 日期: rf.trend.best5k.date } : null,
+              '10km最好': rf.trend.best10k ? { 成绩: rf.trend.best10k.text, 日期: rf.trend.best10k.date } : null,
+            } : null,
+            说明: '综合近 90 天表现最好的最多 5 次 3 km 以上跑步，按 Riegel 公式折算并按距离与时间加权；备赛计划按比赛日期和当前跑量估算，仅供参考；心率区间按记录中最高心率估算。',
           };
         },
       }),

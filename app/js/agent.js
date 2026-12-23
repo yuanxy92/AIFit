@@ -110,7 +110,7 @@
 - get_exercise_history：某动作历史表现与最近组次
 - get_body_metrics：体重与体脂变化
 - get_training_load：近期训练负荷、急慢性比、近两天肌群组数、连续训练与跑步配速/心率漂移
-- get_running_focus：半马等价预测、目标配速与配速/心率区间（半马跑步挂件）
+- get_running_focus：半马等价预测、备赛计划、预测趋势、目标配速与配速/心率区间（半马跑步挂件）
 
 规则：
 1. 需要具体数字、日期、动作历史时先调用工具，不要凭记忆或摘要猜测；日期一律用 YYYY-MM-DD。
@@ -231,7 +231,9 @@
       return {
         type: 'load',
         title: '半马跑步',
-        subtitle: data.基准 ? `基于 ${data.基准.日期} ${data.基准.距离km} km` : '',
+        subtitle: data.参考次数 > 1
+          ? `综合 ${data.参考次数} 次跑步`
+          : (data.基准 ? `基于 ${data.基准.日期} ${data.基准.距离km} km` : ''),
         metrics: [
           { label: '半马预测', value: data.半马等价预测 || '—' },
           { label: '预测配速', value: data.半马预测配速?.文本 || '—' },
@@ -264,6 +266,7 @@
     const tools = Tools.createTools(() => (typeof options.getEntries === 'function' ? options.getEntries() : []), {
       readOnly: !!readOnly,
       getProfile: () => profile,
+      getSettings: () => (typeof options.getSettings === 'function' ? options.getSettings() : {}),
       propose: (action) => {
         const item = {
           id: `pa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,

@@ -1139,6 +1139,170 @@
     };
   };
 
+
+  function buildRunningPlan(entries, options) {
+    const today = options.today;
+    const rawRace = /^\d{4}-\d{2}-\d{2}$/.test(String(options.raceDate || '')) ? String(options.raceDate) : '';
+    const daysLeft = rawRace ? diffDays(rawRace, today) : null;
+    const hasRace = !!(rawRace && daysLeft >= 0);
+    const halfPace = options.halfPace || (options.predictedHalfSec / 21.0975) || 420;
+    const targetPace = options.targetHalfSec ? options.targetHalfSec / 21.0975 : null;
+    const range = (fast, slow) => `${fmtPace(Math.round(fast))}–${fmtPace(Math.round(slow))}`;
+
+    let phase = 'base';
+    let phaseLabel = '通用周';
+    let phaseNote = '填写比赛日期后，会按距离比赛的时间调整阶段和跑量。';
+    if (hasRace) {
+      if (daysLeft <= 6) {
+        phase = 'race'; phaseLabel = '比赛周';
+        phaseNote = '以轻松跑和唤醒为主，赛前 2 天避免下肢力量。';
+      } else if (daysLeft <= 14) {
+        phase = 'taper'; phaseLabel = '减量期';
+        phaseNote = '跑量逐步下调，保留少量节奏刺激，保证恢复。';
+      } else if (daysLeft <= 28) {
+        phase = 'peak'; phaseLabel = '专项期';
+        phaseNote = '稳住专项配速和长距离，不额外加量。';
+      } else if (daysLeft <= 56) {
+        phase = 'build'; phaseLabel = '强化期';
+        phaseNote = '长距离与节奏跑并重，周跑量小幅递增。';
+      } else {
+        phase = 'base'; phaseLabel = '基础期';
+        phaseNote = '以轻松跑和有氧基础为主，逐步延长长距离。';
+      }
+    }
+
+    const recent = CF.runSeries(entries || []).filter((r) => r.date <= today && r.date >= addDays(today, -28));
+    const maxRecentKm = recent.reduce((m, r) => Math.max(m, r.km), 0);
+    let longKm = Math.max(6, Math.min(18, Math.round((maxRecentKm || 8) * 10) / 10));
+    if (phase === 'taper') longKm = Math.max(5, Math.round(longKm * 0.6 * 10) / 10);
+
+    const qualityPace = range(Math.max(180, halfPace - 10), Math.max(180, halfPace + 5));
+    const easyPace = range(halfPace + 60, halfPace + 90);
+    const longPace = range(halfPace + 30, halfPace + 60);
+    const sessions = [];
+    if (phase === 'race') {
+      sessions.push(
+        { id: 'quality', label: '赛前唤醒', target: '20 分钟轻松跑 + 4×20 秒加速', note: '保持脚感即可', done: false },
+        { id: 'easy', label: '轻松跑', target: `20–30 分钟 @ ${easyPace}`, note: '能完整说话', done: false },
+        { id: 'long', label: '比赛日', target: `21.1 km @ ${fmtPace(targetPace ? Math.round(targetPace) : Math.round(halfPace))}`, note: '按体感稳定出发', done: false },
+      );
+    } else {
+      const qualityTarget = phase === 'taper'
+        ? `4–5 km · 10 分钟节奏跑 @ ${qualityPace}`
+        : phase === 'peak'
+          ? `6–8 km · 3×8 分钟节奏跑 @ ${qualityPace}`
+          : phase === 'build'
+            ? `8–10 km · 2×10 分钟节奏跑 @ ${qualityPace}`
+            : `6–8 km · 20 分钟节奏跑 @ ${qualityPace}`;
+      const qualityNote = phase === 'taper' ? '保持刺激，不追速度' : '阈值附近，留有余力';
+      const strengthTarget = phase === 'taper' || phase === 'peak'
+        ? '1 次轻量 · 20–30 分钟（核心/臀腿）'
+        : '1 次 · 30–40 分钟（下肢/核心）';
+      sessions.push(
+        { id: 'quality', label: '质量跑', target: qualityTarget, note: qualityNote, done: false },
+        { id: 'easy', label: '轻松跑', target: `30–40 分钟 @ ${easyPace}`, note: '能完整说话', done: false },
+        { id: 'long', label: '长距离', target: `${longKm} km @ ${longPace}`, note: '慢跑为主，不冲刺', done: false },
+        { id: 'strength', label: '力量训练', target: strengthTarget, note: '避开长距离前后 48 小时', done: false },
+      );
+    }
+
+    const ws = weekStart(today);
+    const weekEntries = (entries || []).filter((e) => e.date >= ws && e.date <= today);
+    const weekRuns = CF.runSeries(weekEntries);
+    const weekStrength = weekEntries.filter((e) => (e.strength || []).length > 0).length;
+    let runPool = weekRuns.slice();
+
+    const longSession = sessions.find((s) => s.id === 'long');
+    if (longSession) {
+      let idx = -1;
+      let bestKm = 0;
+      runPool.forEach((r, i) => { if (r.km > bestKm) { bestKm = r.km; idx = i; } });
+      const threshold = phase === 'race' ? 20 : Math.max(5, longKm * 0.7);
+      if (idx >= 0 && runPool[idx].km >= threshold) {
+        longSession.done = true;
+        runPool.splice(idx, 1);
+      }
+    }
+    const qualitySession = sessions.find((s) => s.id === 'quality');
+    if (qualitySession) {
+      let idx = -1;
+      runPool.forEach((r, i) => {
+        if (r.km >= 2.5 && r.pace <= halfPace + 45 && (idx < 0 || r.pace < runPool[idx].pace)) idx = i;
+      });
+      if (idx < 0 && phase === 'race' && runPool.length) idx = 0;
+      if (idx >= 0) {
+        qualitySession.done = true;
+        runPool.splice(idx, 1);
+      }
+    }
+    const easySession = sessions.find((s) => s.id === 'easy');
+    if (easySession && runPool.length) easySession.done = true;
+    const strengthSession = sessions.find((s) => s.id === 'strength');
+    if (strengthSession) strengthSession.done = weekStrength >= 1;
+
+    const completed = sessions.filter((s) => s.done).length;
+    return {
+      hasRace,
+      raceDate: rawRace,
+      daysLeft: hasRace ? daysLeft : null,
+      weeksLeft: hasRace ? Math.ceil(daysLeft / 7) : null,
+      phase,
+      phaseLabel,
+      phaseNote,
+      targetHalfText: options.targetHalfSec ? fmtDur(options.targetHalfSec) : '',
+      longKm: round(longKm, 1),
+      weekStart: ws,
+      weekRunsKm: round(weekRuns.reduce((sum, r) => sum + r.km, 0), 1),
+      weekRunCount: weekRuns.length,
+      weekStrengthCount: weekStrength,
+      completed,
+      total: sessions.length,
+      progress: sessions.length ? Math.round(completed / sessions.length * 100) : 0,
+      sessions,
+    };
+  }
+
+  CF.runningTrend = function (entries, options = {}) {
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(String(options.today || '')) ? options.today : todayISO();
+    const weeks = Math.max(2, Math.min(12, Number(options.weeks) || 8));
+    const points = [];
+    const ws = weekStart(today);
+    for (let k = weeks - 1; k >= 0; k--) {
+      const asOf = k === 0 ? today : addDays(ws, -7 * k + 6);
+      const r = CF.runningFocus(entries || [], {
+        today: asOf,
+        goal: options.goal || '',
+        raceDate: options.raceDate || '',
+        weeklyGoal: options.weeklyGoal,
+        _baseOnly: true,
+      });
+      if (r && r.hasData) {
+        points.push({ date: asOf, sec: r.predictedHalfSec, text: r.predictedHalfText, pace: r.predictedPace });
+      }
+    }
+    const first = points[0] || null;
+    const last = points[points.length - 1] || null;
+    const latestRuns = CF.runSeries(entries || []).filter((r) => r.date <= today && r.km > 0 && r.sec > 0);
+    const pbAt = (distance, minKm, maxKm = Infinity) => {
+      const eligible = latestRuns
+        .filter((r) => r.km >= minKm && r.km <= maxKm)
+        .map((r) => ({ ...r, secAt: r.sec * Math.pow(distance / r.km, 1.06) }));
+      if (!eligible.length) return null;
+      const best = eligible.reduce((a, b) => (b.secAt < a.secAt ? b : a));
+      const sec = Math.round(best.secAt);
+      return { date: best.date, kind: best.kind, km: round(best.km, 2), sec, text: fmtDur(sec), pace: Math.round(sec / distance) };
+    };
+    return {
+      weeks,
+      points,
+      first,
+      last,
+      deltaSec: points.length > 1 ? last.sec - first.sec : null,
+      best5k: pbAt(5, 4.5, 6),
+      best10k: pbAt(10, 8, 12),
+    };
+  };
+
   /* 半马跑步挂件（挂件/Agent 共用）：基于近 90 天 3 km 以上跑步做半马等价预测与配速/心率区间 */
   CF.runningFocus = function (entries, options = {}) {
     const today = /^\d{4}-\d{2}-\d{2}$/.test(String(options.today || '')) ? options.today : todayISO();
@@ -1157,8 +1321,16 @@
         reason: '近 90 天还没有 3 km 以上的跑步记录，暂时无法做半马预测。',
       };
     }
-    const best = candidates.reduce((a, b) => (b.halfSec < a.halfSec ? b : a));
-    const predictedHalfSec = Math.round(best.halfSec);
+    // 综合近期最强的多次跑步，避免只看单次 10 km；按距离与时间衰减加权。
+    const ranked = candidates.slice().sort((a, b) => (a.halfSec - b.halfSec || (a.date < b.date ? 1 : -1)));
+    const best = ranked[0];
+    const selected = ranked.slice(0, 5).map((r) => {
+      const daysAgo = Math.max(0, diffDays(today, r.date));
+      const weight = Math.exp(-daysAgo / 45) * Math.min(1, r.km / 10);
+      return { ...r, daysAgo, weight };
+    });
+    const weightSum = selected.reduce((sum, r) => sum + r.weight, 0);
+    const predictedHalfSec = Math.round(selected.reduce((sum, r) => sum + r.halfSec * r.weight, 0) / (weightSum || 1));
     const halfPace = predictedHalfSec / 21.0975;
     const range = (fast, slow) => `${fmtPace(Math.round(fast))}–${fmtPace(Math.round(slow))}`;
     const paceRows = [
@@ -1188,13 +1360,22 @@
       const total = h * 3600 + mi * 60 + sec;
       if (total > 3000 && total < 14400) targetHalfSec = total;
     }
-    return {
+    const basisRuns = selected
+      .slice()
+      .sort((a, b) => (a.date < b.date ? 1 : -1))
+      .map((r) => ({
+        date: r.date, kind: r.kind, km: round(r.km, 2), sec: r.sec,
+        pace: Math.round(r.pace), halfSec: Math.round(r.halfSec), weight: round(r.weight, 2),
+      }));
+    const result = {
       hasData: true,
       runsCount: pool.length,
+      basisCount: basisRuns.length,
       basis: {
         date: best.date, kind: best.kind, km: round(best.km, 2),
         sec: best.sec, pace: Math.round(best.pace),
       },
+      basisRuns,
       predictedHalfSec,
       predictedHalfText: fmtDur(predictedHalfSec),
       predictedPace: Math.round(halfPace),
@@ -1206,6 +1387,23 @@
       observedHrMax: hrMax || null,
       reason: '',
     };
+    if (!options._baseOnly) {
+      result.plan = buildRunningPlan(entries || [], {
+        today,
+        raceDate: options.raceDate || '',
+        targetHalfSec,
+        predictedHalfSec,
+        halfPace,
+        weeklyGoal: options.weeklyGoal,
+      });
+      result.trend = CF.runningTrend(entries || [], {
+        today,
+        goal,
+        raceDate: options.raceDate || '',
+        weeklyGoal: options.weeklyGoal,
+      });
+    }
+    return result;
   };
 
   // ---------- 规则建议 ----------
