@@ -56,6 +56,18 @@ test('Agent 工具覆盖训练概览、检索、单日、动作历史与身体�
   const body = await runTool('get_body_metrics', {});
   assert.equal(body.最新.kg, 77);
   assert.equal(body.变化.体重kg, -0.4);
+
+  const load = await runTool('get_training_load', {});
+  assert.ok(load.急慢性负荷);
+  assert.ok(Array.isArray(load.近两天肌群));
+  assert.ok(load.急慢性负荷.判断);
+
+  const running = await runTool('get_running_focus', {});
+  assert.equal(running.hasData, true);
+  assert.equal(running.基准.距离km, 10);
+  assert.ok(running.半马等价预测);
+  assert.ok(running.配速区间.length >= 3);
+  assert.ok(Array.isArray(running.心率区间));
 });
 
 function readBody(req) {
@@ -104,7 +116,7 @@ test('Agent 会发起工具调用、回传结果并生成最终回答', async ()
     });
     assert.equal(bodies.length, 2);
     assert.deepEqual(bodies[0].tools.map((t) => t.function.name).sort(), [
-      'get_body_metrics', 'get_exercise_history', 'get_training_summary', 'get_workout', 'search_workouts',
+      'get_body_metrics', 'get_exercise_history', 'get_running_focus', 'get_training_load', 'get_training_summary', 'get_workout', 'search_workouts',
       'propose_advice', 'propose_body_metrics', 'propose_coach_memory', 'propose_workout_note', 'propose_workout_update',
     ].sort());
     assert.ok(bodies[0].messages[0].content.includes('<coach_memory>'));
@@ -178,7 +190,7 @@ test('只读任务不会暴露写入工具，适合建议、处方和首页摘�
       getEntries: () => sampleEntries,
     });
     assert.deepEqual(requestBody.tools.map((t) => t.function.name).sort(), [
-      'get_body_metrics', 'get_exercise_history', 'get_training_summary', 'get_workout', 'search_workouts',
+      'get_body_metrics', 'get_exercise_history', 'get_running_focus', 'get_training_load', 'get_training_summary', 'get_workout', 'search_workouts',
     ]);
     assert.equal(result.finalText, '今天建议轻松跑 30 分钟。');
     assert.equal(result.proposals.length, 0);
@@ -289,8 +301,57 @@ test('写入提案覆盖训练记录、备注、身体数据、建议与教练�
 
   const readOnlyTools = global.CFAgentTools.createTools(() => entries, { readOnly: true });
   assert.deepEqual(readOnlyTools.map((t) => t.name).sort(), [
-    'get_body_metrics', 'get_exercise_history', 'get_training_summary', 'get_workout', 'search_workouts',
+    'get_body_metrics', 'get_exercise_history', 'get_running_focus', 'get_training_load', 'get_training_summary', 'get_workout', 'search_workouts',
   ]);
+});
+
+test('同一轮多个写工具会汇总成多项待确认提案', async () => {
+  let calls = 0;
+  const server = http.createServer(async (req, res) => {
+    const body = JSON.parse(await readBody(req));
+    calls += 1;
+    const hasToolResult = body.messages.some((m) => m.role === 'tool');
+    if (!hasToolResult) {
+      sse(res, [
+        {
+          choices: [{
+            delta: {
+              tool_calls: [
+                { index: 0, id: 'call_b1', type: 'function', function: { name: 'propose_body_metrics', arguments: '{"date":"2026-12-23","weight":76.6}' } },
+                { index: 1, id: 'call_b2', type: 'function', function: { name: 'propose_coach_memory', arguments: '{"text":"每周三不能练","mode":"append"}' } },
+              ],
+            },
+            finish_reason: null,
+          }],
+        },
+        { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+      ]);
+    } else {
+      sse(res, [
+        { choices: [{ delta: { content: '已准备好两项修改，整组确认后保存。' }, finish_reason: null }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] },
+      ]);
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const entries = sampleEntries.map((e) => JSON.parse(JSON.stringify(e)));
+    const result = await Agent.runCoach({
+      cfg: { base: `http://127.0.0.1:${server.address().port}`, model: 'mock', apiKey: 'test' },
+      system: '你是教练',
+      messages: [{ role: 'user', content: '记一下今天体重 76.6，另外记住每周三不能练' }],
+      getEntries: () => entries,
+      getProfile: () => '',
+    });
+    assert.equal(calls, 2);
+    assert.equal(result.proposals.length, 2);
+    assert.deepEqual(result.proposals.map((p) => p.type).sort(), ['body_metrics', 'coach_memory']);
+    assert.ok(result.proposals.every((p) => p.status === 'pending'));
+    assert.equal(entries.some((e) => e.body?.weight === 76.6), false);
+    assert.equal(result.finalText, '已准备好两项修改，整组确认后保存。');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test('工具调用不兼容错误可回退，鉴权错误不回退', () => {

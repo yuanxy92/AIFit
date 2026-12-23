@@ -42,6 +42,7 @@
     prescriptionMinutes: 45,
     targetWeight: '',
     raceDate: '',
+    widgets: [],
     parseMode: 'api',
     sync: {
       owner: '', repo: '', branch: 'main', path: 'data/workouts',
@@ -89,6 +90,9 @@
     prescription: null,
     prescriptionBusy: false,
     prescriptionRequestId: 0,
+    reportMode: 'week',
+    reportBusy: false,
+    reportResult: null,
   };
 
   // ---------- 存储 ----------
@@ -120,6 +124,9 @@
           setTimeout(save, 0);
         }
         state.settings.sync = Object.assign({}, DEFAULT_SETTINGS.sync, (data.settings || {}).sync || {});
+        if (!Array.isArray(state.settings.widgets)) {
+          state.settings.widgets = window.CFWidgets ? CFWidgets.defaultIds() : [];
+        }
         state.tombs = data.tombstones || {};
         state.daySha = data.daySha || {};
         state.dayHash = data.dayHash || {};
@@ -1730,6 +1737,284 @@
       `<button type="button" class="stats-q" data-stats-question="${esc(q.prompt)}">${esc(q.label)}</button>`).join('');
   }
 
+  function renderTrainingLoadCard() {
+    const box = $('#trainingLoadBody');
+    if (!box) return;
+    const load = CF.trainingLoad(state.entries);
+    const badge = $('#trainingLoadBadge');
+    if (badge) badge.textContent = load.historyDays >= 7 ? `按近 ${load.historyDays} 天记录` : '数据不足 7 天';
+    if (!load.sessions28) {
+      box.innerHTML = '<div class="hint">还没有足够的训练记录，保存几次训练后这里会计算负荷与恢复。</div>';
+      return;
+    }
+    const ratioText = load.ratio != null ? load.ratio.toFixed(2) : '—';
+    const pct = load.ratio != null ? Math.min(100, Math.max(0, (load.ratio / 2) * 100)) : 0;
+    const groups = load.groups48h.length
+      ? load.groups48h.map((g) => `<span class="load-group tone-${g.level}">${esc(g.name)} <b>${g.sets} 组</b><em>${esc(g.label)}</em></span>`).join('')
+      : '<span class="hint">近两天没有力量训练记录。</span>';
+    const drift = load.runDrift.length
+      ? load.runDrift.map((d) => {
+        const fmt = (v) => `${Number(v) > 0 ? '+' : ''}${Number(v).toFixed(1)}%`;
+        return `<div class="load-drift-row"><span>${esc(String(d.date).slice(5))} ${esc(d.kind || '跑步')} · ${d.km} km</span><b>配速 ${fmt(d.paceFadePct)} · 心率 ${fmt(d.hrDriftPct)}</b></div>`;
+      }).join('')
+      : '';
+    box.innerHTML = `
+      <div class="load-grid">
+        <div class="load-stat tone-${esc(load.tone)}">
+          <span>急慢性负荷比</span>
+          <b>${ratioText}</b>
+          <em>${esc(load.status || '数据不足')}</em>
+        </div>
+        <div class="load-stat">
+          <span>近 7 天</span>
+          <b>${Math.round(load.acuteMinutes)}<small> 分</small></b>
+          <em>${load.sessions7} 次训练</em>
+        </div>
+        <div class="load-stat">
+          <span>周均</span>
+          <b>${load.chronicWeeklyMinutes != null ? Math.round(load.chronicWeeklyMinutes) : '—'}<small> 分</small></b>
+          <em>${load.estimated ? '含力量时长估算' : '按记录时长'}</em>
+        </div>
+        <div class="load-stat">
+          <span>连续训练</span>
+          <b>${load.streak.current}<small> 天</small></b>
+          <em>${load.streak.current ? '注意安排休息' : `已休息 ${load.streak.restDays} 天`}</em>
+        </div>
+      </div>
+      <div class="load-ratio-track" aria-hidden="true"><span class="zone-good"></span><i style="left:${pct}%"></i></div>
+      <div class="load-section">
+        <div class="load-section-title">近两天肌群组数</div>
+        <div class="load-groups">${groups}</div>
+      </div>
+      ${drift ? `<div class="load-section"><div class="load-section-title">最近跑步分段漂移（正值为后段变慢或心率上升）</div>${drift}</div>` : ''}`;
+  }
+
+  // ---------- 统计页挂件 ----------
+  function renderWidgetToggles() {
+    const box = $('#widgetToggles');
+    if (!box || !window.CFWidgets) return;
+    const all = CFWidgets.list();
+    const enabled = CFWidgets.enabledIds(state.settings);
+    box.innerHTML = all.length ? all.map((w) => `
+      <label class="widget-toggle">
+        <span class="widget-toggle-text">
+          <b>${esc(w.icon ? `${w.icon} ` : '')}${esc(w.name)}</b>
+          <small>${esc(w.description)}</small>
+        </span>
+        <input type="checkbox" data-widget-toggle="${esc(w.id)}" ${enabled.includes(w.id) ? 'checked' : ''} />
+      </label>`).join('') : '<div class="hint">当前版本还没有可添加的挂件。</div>';
+    const badge = $('#widgetBadge');
+    if (badge) badge.textContent = `${enabled.length} / ${all.length} 已启用`;
+  }
+
+  function renderWidgets() {
+    const box = $('#statsWidgets');
+    if (!box) return;
+    if (!window.CFWidgets) { box.innerHTML = ''; return; }
+    const ids = CFWidgets.enabledIds(state.settings);
+    if (!ids.length) {
+      box.innerHTML = `<div class="widget-empty">
+        <span>按需添加专项挂件（例如跑步 / 半马预测）；不添加就不占页面。</span>
+        <button type="button" class="mini-btn" data-widget-manage>去设置添加</button>
+      </div>`;
+      return;
+    }
+    const cfg = aiCfg();
+    const aiAvailable = !!(cfg.apiKey && cfg.model);
+    const ctx = {
+      entries: state.entries,
+      settings: state.settings,
+      goal: state.settings.goalText || '',
+      today: CF.todayISO(),
+      aiAvailable,
+      runningFocus: CF.runningFocus(state.entries, { goal: state.settings.goalText || '', today: CF.todayISO() }),
+    };
+    box.innerHTML = ids.map((id) => {
+      const def = CFWidgets.get(id);
+      if (!def) return '';
+      return `<div class="card widget-card" data-widget-id="${esc(id)}">
+        <div class="card-head">
+          <h3>${esc(def.icon ? `${def.icon} ` : '')}${esc(def.name)}</h3>
+          <span class="badge">挂件</span>
+        </div>
+        <div class="widget-body">${CFWidgets.render(id, ctx)}</div>
+      </div>`;
+    }).join('');
+  }
+
+  function askWidgetAi(id) {
+    if (id !== 'running-focus') return;
+    const data = CF.runningFocus(state.entries, { goal: state.settings.goalText || '' });
+    if (!data.hasData) { toast(data.reason || '还没有足够的跑步记录'); return; }
+    const target = data.targetHalfText
+      ? `，目标半马 ${data.targetHalfText}（目标配速 ${CF.fmtPace(data.targetPace)}）`
+      : '';
+    askAboutCurrentStats(`请结合跑步专项挂件与统计数据给训练建议：当前半马等价预测 ${data.predictedHalfText}（基于 ${data.basis.date} ${data.basis.kind} ${data.basis.km} km，配速 ${CF.fmtPace(data.basis.pace)}）${target}。请说明预测的可信度和限制，并给出未来 4 周的配速区间安排、长距离/节奏/间歇比例、力量配合和风险提醒。`);
+  }
+
+  // ---------- AI 周报 / 月报 ----------
+  function reportDir() {
+    const raw = String((state.settings.sync && state.settings.sync.path) || 'data/workouts').trim().replace(/^\/+|\/+$/g, '');
+    const root = raw.replace(/\/?workouts$/i, '');
+    return `${root || 'data'}/reports`;
+  }
+
+  function reportPathFor(period) {
+    return `${reportDir()}/${period.key}.md`;
+  }
+
+  function reportContext(period) {
+    const days = Math.max(1, CF.diffDays(period.to, period.from) + 1);
+    const prevTo = CF.addDays(period.from, -1);
+    const prevFrom = CF.addDays(prevTo, -(days - 1));
+    const curAgg = CF.rangeStats(state.entries, period.from, period.to);
+    const prevAgg = CF.rangeStats(state.entries, prevFrom, prevTo);
+    const periodEntries = state.entries
+      .filter((e) => e.date >= period.from && e.date <= period.to)
+      .sort((a, b) => (a.date < b.date ? 1 : -1));
+    const load = CF.trainingLoad(state.entries, { today: period.to });
+    const rf = CF.runningFocus(state.entries, { goal: state.settings.goalText || '', today: period.to });
+    return {
+      请求类型: 'period_report',
+      当前日期: CF.todayISO(),
+      周期: { 类型: period.mode === 'month' ? '月报' : '周报', 标题: period.title, 开始: period.from, 结束: period.to },
+      当前周期汇总: CF.statsBrief(curAgg, prevAgg, { from: period.from, to: period.to }),
+      上一周期汇总: CF.statsBrief(prevAgg, null, { from: prevFrom, to: prevTo }),
+      负荷与恢复: {
+        急慢性比: load.ratio,
+        状态: load.status,
+        近7天分钟: Math.round(load.acuteMinutes),
+        周均分钟: load.chronicWeeklyMinutes != null ? Math.round(load.chronicWeeklyMinutes) : null,
+        连续训练天数: load.streak.current,
+        近两天肌群: load.groups48h,
+        最近跑步漂移: load.runDrift,
+      },
+      目标: state.settings.goalText || '',
+      教练长期备忘: state.settings.coachMemory || '',
+      跑步专项: rf.hasData
+        ? { 半马等价预测: rf.predictedHalfText, 预测基准: rf.basis, 目标半马: rf.targetHalfText || null }
+        : { 说明: rf.reason },
+      主要力量成绩: CF.prList(state.entries).slice(0, 8).map((p) => ({
+        动作: p.exercise,
+        重量kg: p.bestWeight,
+        次数: p.bestReps,
+        估算1RM: p.e1rm ? Math.round(p.e1rm) : null,
+        日期: p.bestDate,
+      })),
+      周期内记录: periodEntries.slice(0, 20).map(CF.trainingEntryBrief),
+    };
+  }
+
+  function reportSystemPrompt() {
+    return `你是 AIFit 的训练复盘教练。请根据用户提供的周期事实 JSON，写一份可直接归档的中文 Markdown 训练周报或月报。
+
+要求：
+1. 严格引用 JSON 中的真实日期、训练次数、时长、容量、配速、心率、负荷比和记录内容；没有的数据不要编造，数据不足时明确说明。
+2. 固定结构：一级标题（使用“周期.标题”）、## 概况、## 亮点、## 风险与不足、## 下周期建议。
+3. 下周期建议给 3–5 条，具体到频率、动作/距离、强度或恢复安排，避免空泛口号。
+4. 周报 500–800 字，月报 700–1000 字。不做医疗诊断；疼痛、胸闷、眩晕等情况建议停止训练并咨询专业人士。
+5. 只输出 Markdown 正文，不要代码块，不要声称已经修改或写入了任何训练数据。`;
+  }
+
+  async function pushReportToGitHub(path, text, title) {
+    const cfg = state.settings.sync || {};
+    if (!window.CFSync || !CFSync.isConfigured(cfg)) throw new Error('未配置 GitHub 同步');
+    if (!String(cfg.token || '').trim()) throw new Error('未填写 GitHub Access Token');
+    const reportCfg = { ...cfg, path };
+    const existing = await CFSync.getFile(reportCfg);
+    const body = text.endsWith('\n') ? text : `${text}\n`;
+    return CFSync.putFile(reportCfg, body, existing.sha, `docs(report): ${title}`);
+  }
+
+  function renderReportCard() {
+    const select = $('#reportPeriod');
+    const btn = $('#btnGenerateReport');
+    const hint = $('#reportHint');
+    const badge = $('#reportBadge');
+    const preview = $('#reportPreview');
+    if (!select || !btn || !hint || !badge || !preview) return;
+    const mode = state.reportMode === 'month' ? 'month' : 'week';
+    select.value = mode;
+    const period = CF.reportPeriod(mode, CF.todayISO());
+    badge.textContent = period.label;
+    const path = reportPathFor(period);
+    const cfg = state.settings.sync || {};
+    const canPush = !!(window.CFSync && CFSync.isConfigured(cfg) && String(cfg.token || '').trim());
+    hint.textContent = canPush
+      ? `AI 生成${mode === 'month' ? '本月' : '本周'}复盘后，会直接写入 GitHub：${path}（同名报告会更新）。`
+      : `AI 生成后先在页面预览；配置 GitHub 同步和 Access Token 后会写入 ${path}。`;
+    btn.disabled = !!state.reportBusy;
+    btn.textContent = state.reportBusy ? 'AI 生成中…' : '生成并推送 GitHub';
+    const r = state.reportResult;
+    if (!r || r.periodKey !== period.key) {
+      preview.hidden = true;
+      preview.innerHTML = '';
+      return;
+    }
+    preview.hidden = false;
+    let status = '';
+    if (r.loading) status = '<div class="report-status">正在整理周期数据并生成复盘…</div>';
+    else if (r.error) status = `<div class="report-status bad">生成失败：${esc(r.error)}</div>`;
+    else if (r.pushed) status = `<div class="report-status good">已推送到 ${esc(r.path)}${r.commit ? ` · commit ${esc(r.commit)}` : ''}</div>`;
+    else status = `<div class="report-status warn">已生成，但未推送${r.pushError ? `：${esc(r.pushError)}` : '（请先配置 GitHub 同步）'}</div>`;
+    preview.innerHTML = status + (r.text ? renderMarkdownLite(r.text) : '');
+  }
+
+  async function generatePeriodReport() {
+    if (state.reportBusy) return;
+    const cfg = aiCfg();
+    if (!cfg.apiKey || !cfg.model) {
+      toast('请先配置 AI 模型');
+      switchTab('settings');
+      return;
+    }
+    const period = CF.reportPeriod(state.reportMode, CF.todayISO());
+    const path = reportPathFor(period);
+    state.reportBusy = true;
+    state.reportResult = {
+      loading: true, periodKey: period.key, title: period.title, path,
+      text: '', pushed: false, pushError: '', error: '', commit: '',
+    };
+    renderReportCard();
+    try {
+      const result = await runWithAgentOrChat(cfg, {
+        system: reportSystemPrompt(),
+        prompt: JSON.stringify(reportContext(period), null, 1),
+        maxTokens: 2000,
+        effort: 'fast',
+        maxTurns: 2,
+        readOnly: true,
+      });
+      let text = String(result.text || '').trim();
+      if (!text) throw new Error('AI 未返回内容');
+      if (!/^#\s/.test(text)) text = `# ${period.title}\n\n${text}`;
+      let pushed = false;
+      let pushError = '';
+      let commit = '';
+      try {
+        const res = await pushReportToGitHub(path, text, period.title);
+        pushed = true;
+        commit = res.commit ? String(res.commit).slice(0, 7) : '';
+      } catch (e) {
+        pushError = e?.message || String(e);
+      }
+      state.reportResult = {
+        loading: false, periodKey: period.key, title: period.title, path, text,
+        pushed, pushError, error: '', commit, updatedAt: new Date().toISOString(),
+      };
+      if (pushed) toast(`复盘已推送 ${path}`);
+      else toast(pushError ? '复盘已生成，但推送 GitHub 失败' : '复盘已生成');
+    } catch (e) {
+      state.reportResult = {
+        loading: false, periodKey: period.key, title: period.title, path,
+        text: '', pushed: false, pushError: '', error: e?.message || String(e), commit: '',
+      };
+      toast('复盘生成失败');
+    }
+    state.reportBusy = false;
+    renderReportCard();
+  }
+
   function renderStats() {
     const { from, to } = periodRange();
     const agg = CF.rangeStats(state.entries, from, to);
@@ -1747,6 +2032,9 @@
       weightDelta,
       tab: state.statsTab,
     });
+    renderTrainingLoadCard();
+    renderWidgets();
+    renderReportCard();
     $$('#statsTabs [data-stats-tab]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.statsTab === state.statsTab);
     });
@@ -2871,6 +3159,7 @@ ${question}
     get_workout: '单日训练记录',
     get_exercise_history: '动作历史',
     get_body_metrics: '体重体脂',
+    get_training_load: '恢复与负荷',
     propose_workout_update: '准备训练记录修改',
     propose_workout_note: '准备备注修改',
     propose_body_metrics: '准备身体数据',
@@ -2882,6 +3171,13 @@ ${question}
     return COACH_TOOL_LABELS[name] || name || '训练数据';
   }
 
+  function compactToolInput(input) {
+    if (!input || typeof input !== 'object') return '';
+    const raw = JSON.stringify(input);
+    if (!raw || raw === '{}') return '';
+    return raw.length > 140 ? `${raw.slice(0, 140)}…` : raw;
+  }
+
   function coachToolTraceHTML(msg) {
     const trace = Array.isArray(msg?.toolTrace) ? msg.toolTrace : [];
     if (!trace.length) return '';
@@ -2890,7 +3186,13 @@ ${question}
       const cls = item.status === 'running' ? 'running' : (item.status === 'error' ? 'error' : 'done');
       return `<span class="coach-tool-chip ${cls}">${esc(coachToolLabel(item.name))} · ${status}</span>`;
     }).join('');
-    return `<div class="coach-tool-trace">${items}</div>`;
+    const detailRows = trace.map((item) => {
+      const status = item.status === 'running' ? '执行中' : (item.status === 'error' ? '失败' : '已完成');
+      const input = compactToolInput(item.input);
+      return `<li><b>${esc(coachToolLabel(item.name))}</b><span>${esc(status)}</span>${input ? `<code>${esc(input)}</code>` : ''}</li>`;
+    }).join('');
+    return `<div class="coach-tool-trace">${items}</div>
+      <details class="coach-tool-details"><summary>查看工具调用记录（${trace.length}）</summary><ul>${detailRows}</ul></details>`;
   }
 
   function sparkBarsSVG(points) {
@@ -2945,7 +3247,13 @@ ${question}
     }
     if (card.type === 'workout') {
       const rows = (card.rows || []).map((r) => `<div class="agent-row"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join('');
-      return `<div class="agent-card">${head}${rows ? `<div class="agent-rows">${rows}</div>` : ''}</div>`;
+      const link = card.date ? `<button type="button" class="mini-btn agent-card-link" data-agent-date="${esc(card.date)}">查看当天记录</button>` : '';
+      return `<div class="agent-card">${head}${rows ? `<div class="agent-rows">${rows}</div>` : ''}${link}</div>`;
+    }
+    if (card.type === 'load') {
+      const metrics = (card.metrics || []).map((m) => `<div class="agent-metric"><span>${esc(m.label)}</span><b>${esc(m.value)}</b></div>`).join('');
+      const rows = (card.rows || []).map((r) => `<div class="agent-row"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join('');
+      return `<div class="agent-card">${head}<div class="agent-metrics">${metrics}</div>${rows ? `<div class="agent-rows">${rows}</div>` : ''}</div>`;
     }
     return '';
   }
@@ -2965,7 +3273,16 @@ ${question}
   function coachProposalsHTML(msg, msgIndex) {
     const list = Array.isArray(msg?.proposals) ? msg.proposals : [];
     if (!list.length) return '';
-    return `<div class="agent-proposals">${list.map((p) => {
+    const pendingCount = list.filter((p) => (p.status || 'pending') === 'pending').length;
+    const batchBar = pendingCount > 1
+      ? `<div class="proposal-batch-bar">
+          <span>${pendingCount} 项修改待确认</span>
+          <div class="proposal-batch-actions">
+            <button class="btn primary small" type="button" data-proposal-act="confirm-all" data-msg="${msgIndex}">全部确认</button>
+            <button class="btn ghost small" type="button" data-proposal-act="cancel-all" data-msg="${msgIndex}">全部取消</button>
+          </div>
+        </div>` : '';
+    return `<div class="agent-proposals">${batchBar}${list.map((p) => {
       const status = p.status || 'pending';
       const lines = Array.isArray(p.preview) ? p.preview : (p.preview ? [String(p.preview)] : []);
       const preview = lines.length
@@ -3342,24 +3659,62 @@ ${question}
     $('#aiQuestion')?.focus();
   }
 
-  function applyAgentProposal(proposal) {
-    if (!proposal || proposal.status === 'confirmed') return { ok: false, message: '该提案已处理' };
-    const payload = proposal.payload || {};
-    const before = {
+  function proposalSnapshot() {
+    return {
       entries: JSON.parse(JSON.stringify(state.entries)),
       advice: state.advice ? JSON.parse(JSON.stringify(state.advice)) : null,
       coachMemory: state.settings.coachMemory || '',
     };
+  }
+
+  function restoreProposalSnapshot(before, entriesChanged) {
+    state.entries = before.entries;
+    state.advice = before.advice;
+    state.settings.coachMemory = before.coachMemory;
+    const memInput = $('#coachMemoryInput');
+    if (memInput) memInput.value = before.coachMemory;
+    save();
+    if (entriesChanged) {
+      schedulePush();
+      renderHero();
+      renderEntryList();
+      renderStats();
+    }
+    if (state.tab === 'insights') renderInsights();
+  }
+
+  function finishProposalEffects(effects) {
+    save();
+    if (!effects?.entriesChanged) {
+      if (state.tab === 'insights' && effects?.adviceChanged) renderInsights();
+      return;
+    }
+    schedulePush();
+    renderHero();
+    renderEntryList();
+    renderStats();
+    hydrateImages($('#view-log'));
+    if (state.tab === 'insights') renderInsights();
+    void refreshAdvice({ reason: 'agent', date: effects.changedDate, preserveText: false });
+    if (effects.refreshHero) void generateHeroInsight({ force: true });
+  }
+
+  function applyAgentProposal(proposal, options = {}) {
+    if (!proposal || proposal.status === 'confirmed') return { ok: false, message: '该提案已处理' };
+    const payload = proposal.payload || {};
+    const before = options.before || proposalSnapshot();
     const now = new Date().toISOString();
+    const takeSnapshot = (label) => { if (!options.skipSnapshot) persistSnapshot(label); };
     let entriesChanged = false;
     let changedDate = '';
     let message = '已应用修改';
     let refreshHero = false;
+    let adviceChanged = false;
 
     if (proposal.type === 'workout_update') {
       const date = String(payload.date || '');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, message: '日期格式不正确' };
-      persistSnapshot('agent-workout-update');
+      takeSnapshot('agent-workout-update');
       const idx = state.entries.findIndex((e) => e.date === date);
       const existing = idx >= 0 ? state.entries[idx] : null;
       const replace = payload.mode === 'replace';
@@ -3414,7 +3769,7 @@ ${question}
       const date = String(payload.date || '');
       const idx = state.entries.findIndex((e) => e.date === date);
       if (idx < 0) return { ok: false, message: `${date} 没有可修改的记录` };
-      persistSnapshot('agent-workout-note');
+      takeSnapshot('agent-workout-note');
       const existing = state.entries[idx];
       const note = String(payload.note || '').trim();
       if (!note) return { ok: false, message: '备注不能为空' };
@@ -3434,7 +3789,7 @@ ${question}
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, message: '日期格式不正确' };
       const body = payload.body || {};
       if (body.weight == null && body.bodyfat == null) return { ok: false, message: '没有可写入的身体数据' };
-      persistSnapshot('agent-body-metrics');
+      takeSnapshot('agent-body-metrics');
       const idx = state.entries.findIndex((e) => e.date === date);
       const existing = idx >= 0 ? state.entries[idx] : null;
       const merged = existing
@@ -3453,7 +3808,7 @@ ${question}
     } else if (proposal.type === 'advice') {
       const text = String(payload.text || '').trim();
       if (!text) return { ok: false, message: '建议内容为空' };
-      persistSnapshot('agent-advice');
+      takeSnapshot('agent-advice');
       const report = CF.adviceMetrics(state.entries, state.settings);
       state.advice = {
         ...report,
@@ -3465,7 +3820,7 @@ ${question}
         updatedAt: now,
         usedAgent: true,
       };
-      save();
+      adviceChanged = true;
       message = '已保存为今日 AI 建议';
     } else if (proposal.type === 'coach_memory') {
       const text = String(payload.text || '').trim();
@@ -3474,51 +3829,91 @@ ${question}
       state.settings.coachMemory = (payload.mode === 'replace' ? text : [old, text].filter(Boolean).join('\n')).slice(0, 800);
       const memInput = $('#coachMemoryInput');
       if (memInput && document.activeElement !== memInput) memInput.value = state.settings.coachMemory;
-      save();
       message = '已更新教练长期备忘';
     } else {
       return { ok: false, message: '不支持的修改类型' };
     }
 
-    if (entriesChanged) {
-      save();
-      schedulePush();
-      renderHero();
-      renderEntryList();
-      renderStats();
-      hydrateImages($('#view-log'));
-      if (state.tab === 'insights') renderInsights();
-      void refreshAdvice({ reason: 'agent', date: changedDate, preserveText: false });
-      if (refreshHero) void generateHeroInsight({ force: true });
+    const effects = { entriesChanged, changedDate, refreshHero, adviceChanged, type: proposal.type };
+    if (!options.deferEffects) finishProposalEffects(effects);
+    if (!options.deferUndo) {
+      showUndo(`AI 已修改：${proposal.title || message}`, () => {
+        restoreProposalSnapshot(before, entriesChanged);
+        toast('已撤销 AI 修改');
+      });
     }
-    if (state.tab === 'insights' && proposal.type === 'advice') renderInsights();
+    return { ok: true, message, effects };
+  }
 
-    showUndo(`AI 已修改：${proposal.title || message}`, () => {
-      state.entries = before.entries;
-      state.advice = before.advice;
-      state.settings.coachMemory = before.coachMemory;
-      const memInput = $('#coachMemoryInput');
-      if (memInput) memInput.value = before.coachMemory;
-      save();
-      if (entriesChanged) {
-        schedulePush();
-        renderHero();
-        renderEntryList();
-        renderStats();
+  function applyAgentProposalBatch(proposals) {
+    const list = (proposals || []).filter((p) => p && (p.status || 'pending') === 'pending');
+    if (!list.length) return { ok: false, message: '没有待确认的提案' };
+    const before = proposalSnapshot();
+    persistSnapshot('agent-batch');
+    let entriesChanged = false;
+    let changedDate = '';
+    let refreshHero = false;
+    let adviceChanged = false;
+    const applied = [];
+    for (const p of list) {
+      const res = applyAgentProposal(p, { before, skipSnapshot: true, deferEffects: true, deferUndo: true });
+      if (!res.ok) {
+        restoreProposalSnapshot(before, entriesChanged);
+        return { ok: false, message: `应用失败：${res.message || '未知错误'}，已恢复修改前状态`, applied };
       }
-      if (state.tab === 'insights') renderInsights();
-      toast('已撤销 AI 修改');
+      applied.push(p);
+      const fx = res.effects || {};
+      entriesChanged = entriesChanged || !!fx.entriesChanged;
+      if (fx.changedDate) changedDate = fx.changedDate;
+      refreshHero = refreshHero || !!fx.refreshHero;
+      adviceChanged = adviceChanged || !!fx.adviceChanged;
+    }
+    const effects = { entriesChanged, changedDate, refreshHero, adviceChanged };
+    finishProposalEffects(effects);
+    const appliedCount = applied.length;
+    showUndo(`AI 已批量修改 ${appliedCount} 项`, () => {
+      restoreProposalSnapshot(before, entriesChanged);
+      toast('已撤销本组 AI 修改');
     });
-    return { ok: true, message };
+    return { ok: true, message: `已应用 ${appliedCount} 项修改`, applied, effects };
   }
 
   async function handleProposalAction(btn) {
     const index = Number(btn.dataset.msg);
     const msg = coachMessages[index];
     const list = Array.isArray(msg?.proposals) ? msg.proposals : [];
+    const action = btn.dataset.proposalAct;
+    if (action === 'cancel-all') {
+      const pending = list.filter((p) => (p.status || 'pending') === 'pending');
+      if (!pending.length) return;
+      pending.forEach((p) => { p.status = 'cancelled'; });
+      saveCoachConversation();
+      renderCoach();
+      toast(`已取消 ${pending.length} 项修改，未修改数据`);
+      return;
+    }
+    if (action === 'confirm-all') {
+      const pending = list.filter((p) => (p.status || 'pending') === 'pending');
+      if (!pending.length) return;
+      btn.disabled = true;
+      const res = applyAgentProposalBatch(pending);
+      if (!res.ok) {
+        toast(res.message || '批量应用失败');
+        renderCoach();
+        return;
+      }
+      const appliedAt = new Date().toISOString();
+      pending.forEach((p) => {
+        p.status = 'confirmed';
+        p.appliedAt = appliedAt;
+      });
+      saveCoachConversation();
+      renderCoach();
+      toast(res.message || '已应用修改');
+      return;
+    }
     const proposal = list.find((p) => p.id === btn.dataset.proposal);
     if (!proposal) return;
-    const action = btn.dataset.proposalAct;
     if (action === 'cancel') {
       if (proposal.status !== 'pending') return;
       proposal.status = 'cancelled';
@@ -3543,6 +3938,19 @@ ${question}
   }
 
   async function handleCoachAction(ev) {
+    const dateBtn = ev.target.closest('[data-agent-date]');
+    if (dateBtn) {
+      const date = String(dateBtn.dataset.agentDate || '');
+      const entry = state.entries.find((e) => e.date === date && !e.deletedAt);
+      if (!entry) {
+        toast(`${date} 没有找到训练记录`);
+        return;
+      }
+      clearEntryFilter();
+      switchTab('log');
+      renderEntryList({ openId: entry.id, focusDate: date });
+      return;
+    }
     const proposalBtn = ev.target.closest('[data-proposal-act]');
     if (proposalBtn) {
       if (coachRunning) return;
@@ -3693,6 +4101,7 @@ ${question}
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-checked', active ? 'true' : 'false');
     });
+    renderWidgetToggles();
     $('#syncOwner').value = y.owner || '';
     $('#syncRepo').value = y.repo || '';
     $('#syncBranch').value = y.branch || 'main';
@@ -4391,6 +4800,22 @@ ${question}
     $('#btnStatsAsk')?.addEventListener('click', () => {
       askAboutCurrentStats($('#statsAiInput')?.value.trim() || '');
     });
+    $('#statsWidgets')?.addEventListener('click', (ev) => {
+      const manage = ev.target.closest('[data-widget-manage]');
+      if (manage) {
+        switchTab('settings');
+        setTimeout(() => $('#widgetToggles')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+        return;
+      }
+      const btn = ev.target.closest('[data-widget-ask]');
+      if (!btn) return;
+      askWidgetAi(btn.dataset.widgetAsk || '');
+    });
+    $('#btnGenerateReport')?.addEventListener('click', () => { void generatePeriodReport(); });
+    $('#reportPeriod')?.addEventListener('change', (ev) => {
+      state.reportMode = ev.target.value === 'month' ? 'month' : 'week';
+      renderReportCard();
+    });
     $('#statsAiInput')?.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
         ev.preventDefault();
@@ -4621,6 +5046,19 @@ ${question}
 
 
     ['syncOwner', 'syncRepo', 'syncBranch', 'syncPath', 'syncToken', 'syncProxy', 'syncAutoPull', 'syncAutoPush'].forEach((id) => { $(`#${id}`).onchange = persistSettings; });
+    $('#widgetToggles')?.addEventListener('change', (ev) => {
+      const input = ev.target.closest('[data-widget-toggle]');
+      if (!input || !window.CFWidgets) return;
+      const id = input.dataset.widgetToggle;
+      const enabled = new Set(CFWidgets.enabledIds(state.settings));
+      if (input.checked) enabled.add(id);
+      else enabled.delete(id);
+      state.settings.widgets = CFWidgets.list().map((w) => w.id).filter((wid) => enabled.has(wid));
+      save();
+      renderWidgetToggles();
+      renderWidgets();
+      toast(input.checked ? '已添加挂件' : '已移除挂件');
+    });
 
     $('#btnSyncTest').onclick = async () => {
       persistSettings();

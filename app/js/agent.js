@@ -99,7 +99,8 @@
 1. 只有用户明确要求记录、修改、保存或“记住”时才调用写工具；不要主动替用户改数据。
 2. 写入前先用 get_workout 查看当天已有记录，避免重复；日期不明确时先问用户，不要猜。
 3. 用户没有提供的重量、次数、距离、体重等数字不要编造；信息不够就追问。
-4. 调用写工具后，只说明“已准备好修改，点击确认后保存”，不要声称已经保存成功。`;
+4. 调用写工具后，只说明“已准备好修改，点击确认后保存”，不要声称已经保存成功。
+5. 一个请求包含多步修改时（如补录训练 + 改体重 + 更新备忘），可以在同一轮连续调用多个写工具；系统会把它们汇总成一组待确认提案，用户整组确认前不会写入任何数据。`;
     return `${system || ''}
 
 你可以使用以下只读工具查询本地训练数据（数据只来自用户自己的记录）：
@@ -108,6 +109,8 @@
 - get_workout：读取某一天完整记录
 - get_exercise_history：某动作历史表现与最近组次
 - get_body_metrics：体重与体脂变化
+- get_training_load：近期训练负荷、急慢性比、近两天肌群组数、连续训练与跑步配速/心率漂移
+- get_running_focus：半马等价预测、目标配速与配速/心率区间（跑步专项）
 
 规则：
 1. 需要具体数字、日期、动作历史时先调用工具，不要凭记忆或摘要猜测；日期一律用 YYYY-MM-DD。
@@ -190,6 +193,50 @@
         subtitle: parts.length ? '' : '仅备注或图片',
         rows: parts.slice(0, 6),
         date: data.date,
+      };
+    }
+    if (name === 'get_training_load' && data.急慢性负荷) {
+      const l = data.急慢性负荷;
+      const rows = [];
+      (data.近两天肌群 || []).slice(0, 4).forEach((g) => {
+        rows.push({ label: `近两天 · ${g.肌群 || '其他'}`, value: `${g.组数 ?? 0} 组 · ${g.程度 || '—'}` });
+      });
+      (data.最近跑步分段漂移 || []).slice(0, 2).forEach((d) => {
+        const bits = [
+          Number.isFinite(Number(d.配速下降pct)) ? `配速 ${Number(d.配速下降pct) > 0 ? '+' : ''}${d.配速下降pct}%` : '',
+          Number.isFinite(Number(d.心率漂移pct)) ? `心率 ${Number(d.心率漂移pct) > 0 ? '+' : ''}${d.心率漂移pct}%` : '',
+        ].filter(Boolean);
+        rows.push({ label: `${String(d.日期 || '').slice(5)} ${d.项目 || '跑步'}`, value: bits.join(' · ') || '—' });
+      });
+      return {
+        type: 'load',
+        title: '恢复与负荷',
+        subtitle: l.覆盖天数 ? `按近 ${l.覆盖天数} 天记录估算${l.含估算 ? ' · 含力量时长估算' : ''}` : '',
+        metrics: [
+          { label: '急慢性比', value: l.比值 != null ? `${l.比值} · ${l.判断 || '—'}` : (l.判断 || '数据不足') },
+          { label: '近 7 天', value: `${l.近7天分钟 ?? 0} 分` },
+          { label: '周均', value: l.周均分钟 != null ? `${l.周均分钟} 分` : '—' },
+          { label: '连续训练', value: `${data.连续训练天数 ?? 0} 天` },
+        ],
+        rows: rows.slice(0, 6),
+      };
+    }
+    if (name === 'get_running_focus' && data.hasData) {
+      const rows = (data.配速区间 || []).map((p) => ({
+        label: `${p.label}${p.note ? ` · ${p.note}` : ''}`,
+        value: p.range || '—',
+      }));
+      return {
+        type: 'load',
+        title: '跑步专项',
+        subtitle: data.基准 ? `基于 ${data.基准.日期} ${data.基准.距离km} km` : '',
+        metrics: [
+          { label: '半马预测', value: data.半马等价预测 || '—' },
+          { label: '预测配速', value: data.半马预测配速?.文本 || '—' },
+          { label: '目标半马', value: data.目标半马 || '—' },
+          { label: '记录最高心率', value: data.记录最高心率 ? `${data.记录最高心率} bpm` : '—' },
+        ],
+        rows: rows.slice(0, 4),
       };
     }
     return null;

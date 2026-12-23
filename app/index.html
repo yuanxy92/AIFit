@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 <meta name="theme-color" content="#171310" />
-<meta name="app-version" content="1.3.0" />
+<meta name="app-version" content="1.4.0" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <title>AIFit · 智能健身</title>
@@ -237,6 +237,27 @@
 
     <div class="stats-panel" data-stats-panel="overview">
       <div class="kpis" id="kpiGrid"></div>
+
+      <div class="card load-card">
+        <div class="card-head"><h3>恢复与负荷</h3><span class="badge" id="trainingLoadBadge">近 7 / 28 天</span></div>
+        <div id="trainingLoadBody"></div>
+        <p class="chart-note">基于本地记录估算：力量无时长时按 2.5 分钟/组折算；比值仅作趋势参考，不替代身体感受。</p>
+      </div>
+
+      <div id="statsWidgets" class="stats-widgets"></div>
+
+      <div class="card report-card" id="reportCard">
+        <div class="card-head"><h3>AI 训练复盘</h3><span class="badge" id="reportBadge">周报 / 月报</span></div>
+        <div class="report-controls">
+          <select id="reportPeriod" aria-label="复盘周期">
+            <option value="week">本周</option>
+            <option value="month">本月</option>
+          </select>
+          <button type="button" class="btn primary small" id="btnGenerateReport">生成并推送 GitHub</button>
+        </div>
+        <p class="tip" id="reportHint"></p>
+        <div id="reportPreview" class="report-preview" hidden></div>
+      </div>
 
       <div class="card calendar-card">
         <div class="card-head"><h3>训练日历</h3><span class="badge" id="heatmapSummary">近 12 周</span></div>
@@ -549,6 +570,12 @@
     </div>
 
     <div class="card">
+      <div class="card-head"><h2>挂件</h2><span class="badge" id="widgetBadge">按需添加</span></div>
+      <p class="tip">把专项能力做成独立挂件，需要时再显示在统计页总览；不启用的挂件不会占用页面，也不会影响已有功能。</p>
+      <div class="widget-toggles" id="widgetToggles"></div>
+    </div>
+
+    <div class="card">
       <div class="card-head"><h2>模型</h2><span class="badge" id="aiCap">未配置</span></div>
       <p class="tip">一个模型干两件事：解析文字、读截图、给建议都用它。选一个多模态服务商即可，不用分别配文本和视觉。</p>
       <div class="form-grid">
@@ -731,6 +758,7 @@
 <script src="./js/sync.js"></script>
 <script src="./js/update.js"></script>
 <script src="./seed.js"></script>
+<script src="./js/widgets.js"></script>
 <script src="./js/app.js"></script>
 <script src="./js/splash.js"></script>
 </body>

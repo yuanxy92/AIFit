@@ -16,8 +16,8 @@ android {
         applicationId 'com.yuanxy.crossfit'
         minSdk 24
         targetSdk 34
-        versionCode 45
-        versionName '1.3.0'
+        versionCode 46
+        versionName '1.4.0'
     }
 
     compileOptions {

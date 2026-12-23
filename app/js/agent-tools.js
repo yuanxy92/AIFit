@@ -357,6 +357,72 @@
           };
         },
       }),
+
+      H.defineTool({
+        name: 'get_training_load',
+        description: '读取近期训练负荷与恢复情况：7 天/28 天急慢性负荷比、最近两天各肌群组数、连续训练天数和最近跑步分段配速/心率漂移。适合回答“今天该不该练”“最近恢复得怎么样”“是不是练太多”。',
+        schema: {
+          type: 'object',
+          properties: {},
+          additionalProperties: false,
+        },
+        run() {
+          const load = CF.trainingLoad(entries(), { today: CF.todayISO() });
+          return {
+            日期: load.today,
+            急慢性负荷: {
+              近7天分钟: load.acuteMinutes,
+              周均分钟: load.chronicWeeklyMinutes,
+              比值: load.ratio,
+              判断: load.status,
+              覆盖天数: load.historyDays,
+              含估算: load.estimated,
+            },
+            近两天肌群: load.groups48h.map((g) => ({ 肌群: g.name, 组数: g.sets, 程度: g.label })),
+            连续训练天数: load.streak.current,
+            连续休息天数: load.streak.restDays,
+            最近跑步分段漂移: load.runDrift.map((d) => ({
+              日期: d.date,
+              项目: d.kind,
+              距离km: d.km,
+              配速下降pct: d.paceFadePct,
+              心率漂移pct: d.hrDriftPct,
+            })),
+          };
+        },
+      }),
+
+      H.defineTool({
+        name: 'get_running_focus',
+        description: '读取跑步专项分析：基于近 90 天 3 km 以上跑步估算半马等价成绩、目标配速与配速/心率区间。适合回答“半马能跑多少”“目标配速是多少”“跑步专项挂件怎么看”。预测仅供参考，没有记录的数据不要编造。',
+        schema: {
+          type: 'object',
+          properties: {},
+          additionalProperties: false,
+        },
+        run() {
+          const rf = CF.runningFocus(entries(), { today: CF.todayISO() });
+          if (!rf.hasData) return { hasData: false, 说明: rf.reason };
+          return {
+            hasData: true,
+            基准: {
+              日期: rf.basis.date,
+              项目: rf.basis.kind,
+              距离km: rf.basis.km,
+              配速秒: rf.basis.pace,
+              配速: CF.fmtPace(rf.basis.pace),
+            },
+            半马等价预测: rf.predictedHalfText,
+            半马预测配速: { 秒: rf.predictedPace, 文本: CF.fmtPace(rf.predictedPace) },
+            目标半马: rf.targetHalfText || null,
+            目标配速: rf.targetPace ? CF.fmtPace(rf.targetPace) : null,
+            配速区间: rf.paceRows,
+            心率区间: rf.hrZones,
+            记录最高心率: rf.observedHrMax,
+            说明: '基于近 90 天 3 km 以上跑步按 Riegel 公式折算，仅供参考；心率区间按记录中最高心率估算。',
+          };
+        },
+      }),
     ];
 
     const writeTools = [

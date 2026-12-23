@@ -981,16 +981,229 @@
   };
 
   /* 连续训练天数 / 周 */
-  CF.streak = function (entries) {
+  CF.streak = function (entries, asOf) {
+    const base = /^\d{4}-\d{2}-\d{2}$/.test(String(asOf || '')) ? asOf : todayISO();
     const dates = new Set(entries.map((e) => e.date));
     let cur = 0;
-    let d = todayISO();
+    let d = base;
     if (!dates.has(d)) d = addDays(d, -1);
     while (dates.has(d)) { cur += 1; d = addDays(d, -1); }
     let restDays = 0;
-    d = todayISO();
+    d = base;
     while (!dates.has(d) && restDays < 30) { restDays += 1; d = addDays(d, -1); }
     return { current: cur, restDays };
+  };
+
+  /* 训练负荷与恢复：纯本地规则计算，不依赖模型或穿戴设备 */
+  CF.trainingLoad = function (entries, options = {}) {
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(String(options.today || '')) ? options.today : todayISO();
+    const list = (entries || []).filter((e) => e && /^\d{4}-\d{2}-\d{2}$/.test(String(e.date || '')) && e.date <= today && !e.deletedAt);
+    const loadOf = (entry) => {
+      const st = CF.entryStats(entry);
+      const strengthActual = st.strengthSec / 60;
+      // 力量记录常常没有时长，用组数粗估（2.5 分钟/组），并在结果里标记含估算。
+      const strengthEstimated = !st.strengthSec && st.sets ? st.sets * 2.5 : 0;
+      const strengthMin = strengthActual || strengthEstimated;
+      const cardioMin = st.cardioSec / 60;
+      return { minutes: strengthMin + cardioMin, estimated: strengthEstimated > 0 };
+    };
+    const sumRange = (from, to) => {
+      let minutes = 0;
+      let sessions = 0;
+      let estimated = false;
+      list.forEach((e) => {
+        if (e.date < from || e.date > to) return;
+        const st = CF.entryStats(e);
+        if (!st.hasStrength && !st.hasCardio) return;
+        const load = loadOf(e);
+        minutes += load.minutes;
+        sessions += 1;
+        estimated = estimated || load.estimated;
+      });
+      return { minutes: round(minutes, 1), sessions, estimated };
+    };
+
+    const earliest = list.reduce((min, e) => (!min || e.date < min ? e.date : min), '');
+    const windowStart = addDays(today, -27);
+    const coveredFrom = earliest && earliest > windowStart ? earliest : windowStart;
+    const coveredDays = earliest ? diffDays(today, coveredFrom) + 1 : 0;
+    const acute7 = sumRange(addDays(today, -6), today);
+    const sum28 = sumRange(coveredFrom, today);
+    const chronicWeekly = coveredDays >= 7 && sum28.minutes > 0 ? sum28.minutes / (coveredDays / 7) : null;
+    const ratio = chronicWeekly && acute7.minutes > 0 ? acute7.minutes / chronicWeekly : null;
+    let status = '数据不足';
+    let tone = 'empty';
+    if (ratio != null) {
+      if (ratio < 0.8) { status = '偏低'; tone = 'low'; }
+      else if (ratio <= 1.3) { status = '合理'; tone = 'good'; }
+      else if (ratio <= 1.5) { status = '偏高'; tone = 'warn'; }
+      else { status = '明显偏高'; tone = 'danger'; }
+    }
+
+    const groupSets = {};
+    const from48 = addDays(today, -1);
+    list.forEach((e) => {
+      if (e.date < from48 || e.date > today) return;
+      (e.strength || []).forEach((s) => {
+        const g = s.group || (CF.detectExercise(s.exercise) || {}).g || '其他';
+        const items = Array.isArray(s.items) ? s.items : [];
+        const sets = items.reduce((n, it) => n + (Number(it.sets) || 0), 0) || items.length;
+        if (sets > 0) groupSets[g] = (groupSets[g] || 0) + sets;
+      });
+    });
+    const groups48h = Object.entries(groupSets)
+      .map(([name, sets]) => ({
+        name,
+        sets,
+        level: sets >= 10 ? 'high' : sets >= 5 ? 'mid' : 'low',
+        label: sets >= 10 ? '高' : sets >= 5 ? '中' : '低',
+      }))
+      .sort((a, b) => b.sets - a.sets);
+
+    const runDrift = [];
+    list.slice().sort((a, b) => (a.date < b.date ? -1 : 1)).forEach((e) => {
+      (e.cardio || []).forEach((c) => {
+        if (!/跑/.test(String(c.kind || ''))) return;
+        const splits = (Array.isArray(c.splits) ? c.splits : []).filter((s) => {
+          const km = Number(s.distanceKm);
+          const sec = Number(s.sec) || (Number(s.paceSec) && km ? Number(s.paceSec) * km : 0);
+          return km > 0 && sec > 0 && Number(s.hrAvg) > 0;
+        }).map((s) => {
+          const km = Number(s.distanceKm);
+          const sec = Number(s.sec) || Number(s.paceSec) * km;
+          return { km, sec, hr: Number(s.hrAvg) };
+        });
+        if (splits.length < 2) return;
+        const half = Math.max(1, Math.floor(splits.length / 2));
+        const summarize = (arr) => {
+          const km = arr.reduce((n, s) => n + s.km, 0);
+          const sec = arr.reduce((n, s) => n + s.sec, 0);
+          const hrSec = arr.reduce((n, s) => n + s.hr * s.sec, 0);
+          return km > 0 && sec > 0 ? { pace: sec / km, hr: hrSec / sec } : null;
+        };
+        const first = summarize(splits.slice(0, half));
+        const second = summarize(splits.slice(half));
+        if (!first || !second || !first.hr || !second.hr) return;
+        runDrift.push({
+          date: e.date,
+          kind: c.kind,
+          km: round(splits.reduce((n, s) => n + s.km, 0), 2),
+          paceFadePct: round((second.pace / first.pace - 1) * 100, 1),
+          hrDriftPct: round((second.hr / first.hr - 1) * 100, 1),
+        });
+      });
+    });
+
+    return {
+      today,
+      historyDays: coveredDays,
+      acuteMinutes: acute7.minutes,
+      chronicWeeklyMinutes: chronicWeekly != null ? round(chronicWeekly, 1) : null,
+      ratio: ratio != null ? round(ratio, 2) : null,
+      status,
+      tone,
+      estimated: acute7.estimated || sum28.estimated,
+      sessions7: acute7.sessions,
+      sessions28: sum28.sessions,
+      streak: CF.streak(list, today),
+      groups48h,
+      runDrift: runDrift.slice(-3).reverse(),
+    };
+  };
+
+  /* 复盘周期：本周（周一到今天）/ 本月（1 号到今天），训练日 04:00 切换 */
+  CF.reportPeriod = function (mode, today) {
+    const base = /^\d{4}-\d{2}-\d{2}$/.test(String(today || '')) ? today : todayISO();
+    if (mode === 'month') {
+      const ym = base.slice(0, 7);
+      return {
+        mode: 'month', from: `${ym}-01`, to: base, key: ym,
+        title: `${base.slice(0, 4)} 年 ${Number(base.slice(5, 7))} 月训练月报`,
+        label: `${ym}-01 ~ ${base}`,
+      };
+    }
+    const from = weekStart(base);
+    const d = parseISO(base);
+    const wd = d.getDay() || 7;
+    const thursday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + (4 - wd));
+    const isoYear = thursday.getFullYear();
+    const jan1 = new Date(isoYear, 0, 1);
+    const isoWeek = Math.ceil((((thursday - jan1) / 86400000) + 1) / 7);
+    const ww = pad(isoWeek);
+    return {
+      mode: 'week', from, to: base, key: `${isoYear}-W${ww}`,
+      title: `${isoYear} 年第 ${isoWeek} 周训练周报`,
+      label: `${from} ~ ${base}`,
+    };
+  };
+
+  /* 跑步专项（挂件/Agent 共用）：基于近 90 天 3 km 以上跑步做半马等价预测与配速/心率区间 */
+  CF.runningFocus = function (entries, options = {}) {
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(String(options.today || '')) ? options.today : todayISO();
+    const runs = CF.runSeries(entries || []).filter((r) => r.date <= today);
+    if (!runs.length) {
+      return { hasData: false, runsCount: 0, reason: '还没有跑步记录，先记录一次户外跑或跑步机。' };
+    }
+    const recent = runs.filter((r) => r.date >= addDays(today, -90));
+    const pool = recent.length ? recent : runs;
+    const candidates = pool
+      .filter((r) => r.km >= 3 && r.sec > 0)
+      .map((r) => ({ ...r, halfSec: r.sec * Math.pow(21.0975 / r.km, 1.06) }));
+    if (!candidates.length) {
+      return {
+        hasData: false, runsCount: pool.length,
+        reason: '近 90 天还没有 3 km 以上的跑步记录，暂时无法做半马预测。',
+      };
+    }
+    const best = candidates.reduce((a, b) => (b.halfSec < a.halfSec ? b : a));
+    const predictedHalfSec = Math.round(best.halfSec);
+    const halfPace = predictedHalfSec / 21.0975;
+    const range = (fast, slow) => `${fmtPace(Math.round(fast))}–${fmtPace(Math.round(slow))}`;
+    const paceRows = [
+      { label: '轻松跑', range: range(halfPace + 60, halfPace + 90), note: '能完整说话' },
+      { label: '长距离', range: range(halfPace + 30, halfPace + 60), note: '半马专项耐力' },
+      { label: '节奏跑', range: range(Math.max(180, halfPace - 15), Math.max(180, halfPace - 5)), note: '阈值附近' },
+      { label: '间歇跑', range: range(Math.max(150, halfPace - 40), Math.max(150, halfPace - 25)), note: '短组高质量' },
+    ];
+    let hrMax = 0;
+    (entries || []).forEach((e) => (e.cardio || []).forEach((c) => {
+      const v = Number(c.hrMax);
+      if (v > hrMax) hrMax = v;
+    }));
+    const hrZones = hrMax ? [
+      { label: '轻松', range: `${Math.round(hrMax * 0.60)}–${Math.round(hrMax * 0.70)} bpm`, pct: '60–70%' },
+      { label: '马拉松', range: `${Math.round(hrMax * 0.75)}–${Math.round(hrMax * 0.80)} bpm`, pct: '75–80%' },
+      { label: '节奏', range: `${Math.round(hrMax * 0.85)}–${Math.round(hrMax * 0.88)} bpm`, pct: '85–88%' },
+      { label: '间歇', range: `${Math.round(hrMax * 0.90)}–${Math.round(hrMax * 0.95)} bpm`, pct: '90–95%' },
+    ] : [];
+    let targetHalfSec = null;
+    const goal = String(options.goal || '');
+    const m = goal.match(/半马[^0-9]{0,8}(\d):(\d{2})(?::(\d{2}))?/);
+    if (m) {
+      const h = Number(m[1]);
+      const mi = Number(m[2]);
+      const sec = m[3] ? Number(m[3]) : 0;
+      const total = h * 3600 + mi * 60 + sec;
+      if (total > 3000 && total < 14400) targetHalfSec = total;
+    }
+    return {
+      hasData: true,
+      runsCount: pool.length,
+      basis: {
+        date: best.date, kind: best.kind, km: round(best.km, 2),
+        sec: best.sec, pace: Math.round(best.pace),
+      },
+      predictedHalfSec,
+      predictedHalfText: fmtDur(predictedHalfSec),
+      predictedPace: Math.round(halfPace),
+      targetHalfSec,
+      targetHalfText: targetHalfSec ? fmtDur(targetHalfSec) : '',
+      targetPace: targetHalfSec ? Math.round(targetHalfSec / 21.0975) : null,
+      paceRows,
+      hrZones,
+      observedHrMax: hrMax || null,
+      reason: '',
+    };
   };
 
   // ---------- 规则建议 ----------
