@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 <meta name="theme-color" content="#171310" />
-<meta name="app-version" content="1.4.2" />
+<meta name="app-version" content="1.4.3" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <title>AIFit · 智能健身</title>
@@ -442,17 +442,24 @@
       <div class="card-head">
         <h2>AI 教练</h2>
         <div class="coach-head-actions">
-          <label class="coach-effort">思考
-            <select id="coachEffort">
-              <option value="fast">快速</option>
-              <option value="high" selected>标准</option>
-              <option value="max">深度</option>
-            </select>
-          </label>
+          <div class="coach-effort" id="coachEffort" role="group" aria-label="思考强度">
+            <span class="coach-effort-label">思考</span>
+            <div class="coach-effort-options">
+              <button type="button" class="coach-effort-option" data-effort="fast" aria-pressed="false">快速</button>
+              <button type="button" class="coach-effort-option active" data-effort="high" aria-pressed="true">标准</button>
+              <button type="button" class="coach-effort-option" data-effort="max" aria-pressed="false">深度</button>
+            </div>
+          </div>
         </div>
       </div>
       <div class="coach-conv-bar">
-        <select id="coachConversationSelect" aria-label="历史对话"></select>
+        <div class="coach-conv-picker" id="coachConversationPicker">
+          <button type="button" class="coach-conv-trigger" id="coachConversationBtn" aria-haspopup="listbox" aria-expanded="false" aria-label="选择历史对话">
+            <span class="coach-conv-label" id="coachConversationLabel">对话</span>
+            <span class="coach-conv-caret" aria-hidden="true"></span>
+          </button>
+          <div class="coach-conv-menu" id="coachConversationMenu" role="listbox" aria-label="历史对话" hidden></div>
+        </div>
         <button type="button" class="btn ghost small" id="btnCoachReset">新对话</button>
         <button type="button" class="btn ghost small" id="btnCoachDelete">删除</button>
       </div>

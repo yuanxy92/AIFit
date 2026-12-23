@@ -321,6 +321,28 @@ JSON 结构：
     return AI.extractTraining(cfg, { text });
   };
 
+  AI.titleConversation = async function (cfg, userMessage, assistantMessage, signal) {
+    const userText = String(userMessage || '').trim().slice(0, 1200);
+    if (!userText) throw new Error('对话内容为空');
+    const assistantText = String(assistantMessage || '').trim().slice(0, 600);
+    const out = await request(cfg, applyDeepSeekOptions({
+      model: cfg.model,
+      temperature: 0.3,
+      max_tokens: 48,
+      messages: [
+        {
+          role: 'system',
+          content: '你是对话标题生成器。根据健身教练对话内容，输出一个简短中文标题，4 到 8 个汉字，只输出标题本身，不要引号、标点或解释。例如：硬拉进步检查、本周负荷评估、半马配速建议。',
+        },
+        {
+          role: 'user',
+          content: `用户：${userText}${assistantText ? `\n教练：${assistantText}` : ''}`,
+        },
+      ],
+    }, cfg, { structured: true }), signal);
+    return String(out || '').trim();
+  };
+
   AI.chatStream = async function (cfg, options = {}) {
     const messages = Array.isArray(options.messages) ? options.messages.slice(-40) : [];
     if (options.system) messages.unshift({ role: 'system', content: options.system });

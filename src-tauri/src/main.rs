@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::time::Duration;
 use tauri_plugin_updater::UpdaterExt;
 
 #[derive(serde::Serialize)]
@@ -14,7 +15,10 @@ struct UpdateInfo {
 #[tauri::command]
 async fn desktop_check_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
     let updater = app.updater().map_err(|e| e.to_string())?;
-    let update = updater.check().await.map_err(|e| e.to_string())?;
+    let update = tokio::time::timeout(Duration::from_secs(20), updater.check())
+        .await
+        .map_err(|_| "检查更新超时，请检查网络后重试".to_string())?
+        .map_err(|e| e.to_string())?;
     Ok(update.map(|u| UpdateInfo {
         version: u.version,
         current_version: u.current_version,
@@ -26,7 +30,11 @@ async fn desktop_check_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo
 #[tauri::command]
 async fn desktop_install_update(app: tauri::AppHandle) -> Result<(), String> {
     let updater = app.updater().map_err(|e| e.to_string())?;
-    let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+    let Some(update) = tokio::time::timeout(Duration::from_secs(20), updater.check())
+        .await
+        .map_err(|_| "检查更新超时，请检查网络后重试".to_string())?
+        .map_err(|e| e.to_string())?
+    else {
         return Err("当前已是最新版本".into());
     };
     update

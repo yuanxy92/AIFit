@@ -54,7 +54,7 @@ test('本地自然日判断可用于每日最多检查一次', () => {
 
 test('自动更新配置与平台桥接已接入', () => {
   const tauri = JSON.parse(read('src-tauri/tauri.conf.json'));
-  assert.equal(tauri.version, '1.4.2');
+  assert.equal(tauri.version, '1.4.3');
   assert.equal(tauri.app.withGlobalTauri, true);
   assert.equal(tauri.bundle.createUpdaterArtifacts, true);
   assert.ok(tauri.plugins.updater.pubkey.length > 20);
@@ -72,6 +72,11 @@ test('自动更新配置与平台桥接已接入', () => {
   const bridge = read('android/app/src/main/java/com/yuanxy/crossfit/UpdaterBridge.java');
   assert.match(bridge, /downloadAndInstall/);
   assert.match(bridge, /SHA-256/);
+  assert.match(bridge, /startCheckLatestRelease/);
+  assert.match(bridge, /fetchReleaseViaPage/);
+  assert.match(bridge, /parseChecksum/);
+  assert.match(bridge, /install_cancelled/);
+  assert.match(read('src-tauri/src/main.rs'), /tokio::time::timeout/);
   assert.match(read('android/app/src/main/java/com/yuanxy/crossfit/MainActivity.java'), /addJavascriptInterface\(updater, "AIFitUpdater"\)/);
 
   const html = read('app/index.html');
@@ -97,4 +102,13 @@ test('发布脚本生成 Tauri latest.json 清单', () => {
   assert.match(manifest.platforms['darwin-aarch64'].url, /releases\/download\/v1\.1\.0\/AIFit-1\.1\.0-mac-arm64\.app\.tar\.gz$/);
   assert.ok(fs.existsSync(path.join(tmp, 'AIFit-1.1.0-SHA256SUMS.txt')));
   fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('安装器取消后会回到可重新更新状态', () => {
+  const api = globalThis.CFUpdate;
+  api.handleNativeEvent({ type: 'installer_started', message: '已打开系统安装器' });
+  assert.equal(api.getState().status, 'installing');
+  api.handleNativeEvent({ type: 'install_cancelled', message: '未完成安装，可重新点击更新' });
+  assert.equal(api.getState().status, 'available');
+  assert.match(api.getState().message, /未完成安装/);
 });

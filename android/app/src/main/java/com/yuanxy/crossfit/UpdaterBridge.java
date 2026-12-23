@@ -2,6 +2,7 @@ package com.yuanxy.crossfit;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
@@ -14,17 +15,22 @@ import android.webkit.WebView;
 
 import androidx.core.content.FileProvider;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -35,8 +41,16 @@ public class UpdaterBridge {
     private static final String UPDATE_URL_PREFIX =
             "https://github.com/yuanxy92/AIFit/releases/download/";
     private static final Pattern SHA256_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
+    private static final String RELEASE_LATEST_API =
+            "https://api.github.com/repos/yuanxy92/AIFit/releases/latest";
+    private static final String RELEASE_LATEST_PAGE =
+            "https://github.com/yuanxy92/AIFit/releases/latest";
+    private static final String RELEASE_DOWNLOAD_BASE =
+            "https://github.com/yuanxy92/AIFit/releases/download/";
     private static final int CONNECT_TIMEOUT_MS = 20000;
     private static final int READ_TIMEOUT_MS = 60000;
+    private static final int CHECK_CONNECT_TIMEOUT_MS = 5000;
+    private static final int CHECK_READ_TIMEOUT_MS = 6000;
 
     private final Activity activity;
     private final WebView web;
@@ -45,6 +59,7 @@ public class UpdaterBridge {
 
     private volatile boolean downloading;
     private volatile boolean awaitingPermission;
+    private volatile boolean awaitingInstallConfirm;
     private volatile String pendingApkPath;
     private volatile String pendingVersion;
 
@@ -62,6 +77,50 @@ public class UpdaterBridge {
         } catch (Exception e) {
             return "";
         }
+    }
+
+    @JavascriptInterface
+    public void startCheckLatestRelease() {
+        executor.execute(() -> {
+            String result = fetchLatestReleaseSync();
+            try {
+                String script = "window.__aifitUpdateNativeCheck && window.__aifitUpdateNativeCheck("
+                        + JSONObject.quote(result) + ");";
+                main.post(() -> {
+                    if (web != null) web.evaluateJavascript(script, null);
+                });
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private String fetchLatestReleaseSync() {
+        try {
+            String api = httpGetText(RELEASE_LATEST_API, "application/vnd.github+json",
+                    CHECK_CONNECT_TIMEOUT_MS, CHECK_READ_TIMEOUT_MS);
+            if (api != null && api.contains("\"tag_name\"")) return api;
+        } catch (Exception ignored) {
+            // API 不可达时改用 github.com 发布页和校验文件，兼容只代理 github.com 的网络。
+        }
+        try {
+            return fetchReleaseViaPage();
+        } catch (Exception e) {
+            try {
+                JSONObject err = new JSONObject();
+                String message = e.getMessage();
+                if (message == null || message.trim().isEmpty()) {
+                    message = "检查更新失败，请检查网络后重试";
+                }
+                err.put("error", message);
+                return err.toString();
+            } catch (Exception ignored) {
+                return "{\"error\":\"检查更新失败，请检查网络后重试\"}";
+            }
+        }
+    }
+
+    @JavascriptInterface
+    public String getPendingVersion() {
+        return pendingVersion == null ? "" : pendingVersion;
     }
 
     @JavascriptInterface
@@ -181,7 +240,9 @@ public class UpdaterBridge {
             } catch (Exception e) {
                 downloading = false;
                 String message = e.getMessage();
-                if (message == null || message.trim().isEmpty()) {
+                if (e instanceof IOException) {
+                    message = "下载更新失败，请检查网络；直连 GitHub 失败时可尝试开启代理后重试";
+                } else if (message == null || message.trim().isEmpty()) {
                     message = "下载更新失败，请检查网络后重试";
                 }
                 emitError(message);
@@ -205,6 +266,14 @@ public class UpdaterBridge {
     }
 
     public void onResume() {
+        if (awaitingInstallConfirm) {
+            awaitingInstallConfirm = false;
+            String current = getAppVersion();
+            if (pendingVersion != null && !pendingVersion.equals(current)) {
+                emitEvent("install_cancelled", pendingVersion, 0, 0, -1,
+                        "未完成安装，可重新点击“更新”继续");
+            }
+        }
         if (!awaitingPermission) return;
         awaitingPermission = false;
         if (!hasPendingUpdate()) return;
@@ -242,14 +311,18 @@ public class UpdaterBridge {
                     activity, activity.getPackageName() + ".fileprovider", apk);
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            intent.setClipData(ClipData.newRawUri("apk", apkUri));
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            awaitingInstallConfirm = true;
             activity.startActivity(intent);
             emitEvent("installer_started", pendingVersion == null ? "" : pendingVersion,
-                    0, 0, -1, "已打开系统安装器，请确认安装");
+                    0, 0, -1, "已打开系统安装器，请确认安装（如出现 Google Play 保护检查，请选择“仍然安装”）");
         } catch (ActivityNotFoundException e) {
+            awaitingInstallConfirm = false;
             emitError("系统没有可用的安装器");
         } catch (Exception e) {
+            awaitingInstallConfirm = false;
             emitError("无法打开系统安装器：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
         }
     }
@@ -298,6 +371,105 @@ public class UpdaterBridge {
                 if (web != null) web.evaluateJavascript(script, null);
             });
         } catch (Exception ignored) {}
+    }
+
+    private static String fetchReleaseViaPage() throws Exception {
+        String tag = resolveLatestTag();
+        String version = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
+        String apkName = "AIFit-" + version + "-android.apk";
+        String sumsName = "AIFit-" + version + "-SHA256SUMS.txt";
+        String base = RELEASE_DOWNLOAD_BASE + tag + "/";
+        String sums = httpGetText(base + sumsName, "text/plain",
+                CHECK_CONNECT_TIMEOUT_MS, CHECK_READ_TIMEOUT_MS);
+        String sha = parseChecksum(sums, apkName);
+        if (sha.isEmpty()) throw new Exception("未找到安装包校验信息");
+
+        JSONObject asset = new JSONObject();
+        asset.put("name", apkName);
+        asset.put("browser_download_url", base + apkName);
+        asset.put("digest", "sha256:" + sha);
+        asset.put("size", 0);
+        JSONArray assets = new JSONArray();
+        assets.put(asset);
+        JSONObject release = new JSONObject();
+        release.put("tag_name", tag);
+        release.put("body", "");
+        release.put("published_at", "");
+        release.put("assets", assets);
+        return release.toString();
+    }
+
+    private static String resolveLatestTag() throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(RELEASE_LATEST_PAGE).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(CHECK_CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(CHECK_READ_TIMEOUT_MS);
+            conn.setRequestProperty("Accept", "text/html");
+            conn.setRequestProperty("User-Agent", "AIFit-Android");
+            int code = conn.getResponseCode();
+            String location = conn.getHeaderField("Location");
+            if (location == null && code == HttpURLConnection.HTTP_OK) {
+                location = conn.getURL().toString();
+            }
+            if (location == null) throw new Exception("检查更新失败（HTTP " + code + "）");
+            Matcher matcher = Pattern.compile("/releases/tag/([^/?#&]+)").matcher(location);
+            if (!matcher.find()) throw new Exception("无法识别最新版本");
+            return matcher.group(1);
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String parseChecksum(String text, String filename) {
+        if (text == null) return "";
+        Pattern linePattern = Pattern.compile("^([0-9a-fA-F]{64})\\s+\\*?(.+)$");
+        for (String raw : text.split("\\r?\\n")) {
+            String line = raw == null ? "" : raw.trim();
+            if (line.isEmpty()) continue;
+            Matcher matcher = linePattern.matcher(line);
+            if (matcher.matches()
+                    && matcher.group(2).trim().equals(filename)) {
+                return matcher.group(1).toLowerCase(Locale.US);
+            }
+        }
+        return "";
+    }
+
+    private static String httpGetText(String url, String accept, int connectMs, int readMs)
+            throws Exception {
+        HttpURLConnection conn = null;
+        InputStream in = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(readMs);
+            conn.setRequestProperty("Accept", accept);
+            conn.setRequestProperty("Accept-Encoding", "identity");
+            conn.setRequestProperty("User-Agent", "AIFit-Android");
+            int code = conn.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                throw new Exception("检查更新失败（HTTP " + code + "）");
+            }
+            in = conn.getInputStream();
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int read;
+            long total = 0;
+            while ((read = in.read(chunk)) != -1) {
+                total += read;
+                if (total > 4L * 1024 * 1024) throw new Exception("检查更新响应过大");
+                buffer.write(chunk, 0, read);
+            }
+            return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+        } finally {
+            if (in != null) {
+                try { in.close(); } catch (Exception ignored) {}
+            }
+            if (conn != null) conn.disconnect();
+        }
     }
 
     private static void cleanOldFiles(File dir) {

@@ -2519,6 +2519,8 @@
   let coachDeadline = null;
   let coachStartedAt = 0;
   let coachLastRender = 0;
+  const coachTitlePending = new Set();
+  const coachTitleTried = new Set();
 
   function coachElapsed(startedAt) {
     return `${Math.max(1, Math.round((Date.now() - startedAt) / 1000))}s`;
@@ -2527,13 +2529,6 @@
   function coachMaxConversations() {
     const raw = Number(state?.settings?.coachMaxConversations);
     return Math.min(50, Math.max(1, Number.isFinite(raw) && raw > 0 ? Math.round(raw) : COACH_DEFAULT_MAX));
-  }
-
-  function coachConversationTitle(messages) {
-    const first = (messages || []).find((m) => m && m.role === 'user' && String(m.content || '').trim());
-    const text = first ? String(first.content).replace(/\s+/g, ' ').trim() : '';
-    if (!text) return '新对话';
-    return text.length > 18 ? `${text.slice(0, 18)}…` : text;
   }
 
   function activeCoachConversation() {
@@ -2550,6 +2545,7 @@
     const conv = {
       id: `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       title: '新对话',
+      aiTitle: '',
       messages: [],
       createdAt: now,
       updatedAt: now,
@@ -2636,14 +2632,115 @@
     saveCoachConversation({ touch: false, render: false });
   }
 
+  function setCoachConversationMenu(open) {
+    const menu = $('#coachConversationMenu');
+    const btn = $('#coachConversationBtn');
+    if (!menu || !btn) return;
+    menu.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  function closeCoachConversationMenu() {
+    setCoachConversationMenu(false);
+  }
+
+  function renderCoachEffortControl() {
+    const group = $('#coachEffort');
+    if (!group) return;
+    group.querySelectorAll('.coach-effort-option').forEach((btn) => {
+      const active = btn.dataset.effort === coachEffort;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  async function maybeNameCoachConversation(convId) {
+    const id = String(convId || '');
+    if (!id) return;
+    const conv = coachConversations.find((c) => c.id === id);
+    if (!conv || String(conv.aiTitle || '').trim()) return;
+    if (coachTitlePending.has(id) || coachTitleTried.has(id)) return;
+    const firstUser = (conv.messages || []).find((m) => m.role === 'user' && String(m.content || '').trim());
+    const firstAssistant = (conv.messages || []).find((m) => m.role === 'assistant' && !m.error && String(m.content || '').trim());
+    if (!firstUser || !firstAssistant) return;
+    const cfg = aiCfg();
+    if (!cfg.model || !cfg.base) return;
+    coachTitlePending.add(id);
+    coachTitleTried.add(id);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const raw = await AI.titleConversation(cfg, firstUser.content, firstAssistant.content, controller.signal);
+      const title = CF.cleanCoachConversationTitle(raw, 8);
+      if (!title) return;
+      const target = coachConversations.find((c) => c.id === id);
+      if (!target || String(target.aiTitle || '').trim()) return;
+      const now = new Date().toISOString();
+      target.aiTitle = title;
+      target.title = title;
+      target.updatedAt = now;
+      if (target.id === coachActiveId) coachUpdatedAt = now;
+      saveCoachConversation({ touch: false, push: true });
+    } catch (_) {
+      // 标题生成失败时保留“对话 N”编号，不影响主对话。
+    } finally {
+      clearTimeout(timer);
+      coachTitlePending.delete(id);
+    }
+  }
+
   function renderCoachConversations() {
-    const sel = $('#coachConversationSelect');
-    if (!sel) return;
+    const btn = $('#coachConversationBtn');
+    const labelEl = $('#coachConversationLabel');
+    const menu = $('#coachConversationMenu');
+    if (!btn || !labelEl || !menu) return;
+    const labels = CF.coachConversationLabels(coachConversations);
     const list = coachConversations.slice().sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
-    sel.innerHTML = list.map((c) => `<option value="${esc(c.id)}">${esc(c.title || '新对话')}</option>`).join('');
-    if (list.some((c) => c.id === coachActiveId)) sel.value = coachActiveId;
-    const del = $('#btnCoachDelete');
     const active = activeCoachConversation();
+    const titleOf = (c) => {
+      const aiTitle = CF.cleanCoachConversationTitle(c.aiTitle, 8);
+      return aiTitle || labels[c.id] || '对话';
+    };
+    labelEl.textContent = active ? titleOf(active) : '对话';
+    const optionsSig = list.map((c) => `${c.id}\u0001${titleOf(c)}`).join('\u0002');
+    if (menu.dataset.optionsSig !== optionsSig) {
+      menu.textContent = '';
+      list.forEach((c) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'coach-conv-option';
+        item.setAttribute('role', 'option');
+        item.dataset.convId = c.id;
+        const selected = c.id === coachActiveId;
+        item.setAttribute('aria-selected', selected ? 'true' : 'false');
+        const text = document.createElement('span');
+        text.textContent = titleOf(c);
+        item.appendChild(text);
+        if (selected) {
+          const check = document.createElement('span');
+          check.className = 'coach-conv-check';
+          check.textContent = '✓';
+          item.appendChild(check);
+        }
+        menu.appendChild(item);
+      });
+      menu.dataset.optionsSig = optionsSig;
+    } else {
+      menu.querySelectorAll('.coach-conv-option').forEach((item) => {
+        const selected = item.dataset.convId === coachActiveId;
+        item.setAttribute('aria-selected', selected ? 'true' : 'false');
+        const check = item.querySelector('.coach-conv-check');
+        if (selected && !check) {
+          const mark = document.createElement('span');
+          mark.className = 'coach-conv-check';
+          mark.textContent = '✓';
+          item.appendChild(mark);
+        } else if (!selected && check) {
+          check.remove();
+        }
+      });
+    }
+    const del = $('#btnCoachDelete');
     if (del) del.disabled = !!coachRunning || !active || !active.messages.length;
   }
 
@@ -2657,10 +2754,15 @@
       conv.messages = coachMessages;
       if (touch) conv.updatedAt = coachUpdatedAt;
       if (!conv.createdAt) conv.createdAt = conv.updatedAt || coachUpdatedAt;
-      conv.title = coachConversationTitle(conv.messages);
     }
     coachConversations.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
     pruneCoachConversations();
+    const labels = CF.coachConversationLabels(coachConversations);
+    coachConversations.forEach((c) => {
+      const aiTitle = CF.cleanCoachConversationTitle(c.aiTitle, 8);
+      c.aiTitle = aiTitle;
+      c.title = aiTitle || labels[c.id] || '对话';
+    });
     try {
       localStorage.setItem(COACH_CACHE_KEY, JSON.stringify({
         version: 3,
@@ -2688,11 +2790,13 @@
     if (!conv) return;
     coachActiveId = conv.id;
     coachMessages = conv.messages;
-    saveCoachConversation({ touch: false });
+    saveCoachConversation({ touch: false, render: false });
     setCoachStatus('');
     renderCoach();
     renderCoachConversations();
-    $('#aiQuestion')?.focus();
+    void maybeNameCoachConversation(conv.id);
+    const touchDevice = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (!touchDevice) $('#aiQuestion')?.focus();
   }
 
   function adviceTimeText(iso) {
@@ -3589,8 +3693,7 @@ ${question}
 
   function renderAdvice() {
     loadCoachConversation();
-    const effort = $('#coachEffort');
-    if (effort) effort.value = coachEffort;
+    renderCoachEffortControl();
     const cfg = aiCfg();
     const hint = $('#coachModelHint');
     if (hint) {
@@ -3602,6 +3705,7 @@ ${question}
     renderCoach();
     renderCoachConversations();
     renderCoachAttachments();
+    if (coachActiveId) void maybeNameCoachConversation(coachActiveId);
   }
 
   async function sendCoachMessage(text, options = {}) {
@@ -3614,19 +3718,46 @@ ${question}
       return;
     }
 
-    const cfg = aiCfg();
-    if (!cfg.apiKey && !/localhost|127\.0\.0\.1/.test(cfg.base || '')) {
-      toast('先在设置里填模型的 API Key');
-      switchTab('settings');
-      return;
-    }
-
     const retryUserIndex = Number.isInteger(options.retryUserIndex) ? options.retryUserIndex : null;
     const retryUser = retryUserIndex != null ? coachMessages[retryUserIndex] : null;
     const question = String((retryUser?.content ?? text) || $('#aiQuestion')?.value || '').trim();
     const pendingAttachments = retryUserIndex == null ? (state.coachDraftAttachments || []).slice() : [];
     if (!question) {
       $('#aiQuestion')?.focus();
+      return;
+    }
+
+    if (retryUserIndex == null && !pendingAttachments.length) {
+      const renameTitle = CF.parseCoachRenameCommand(question);
+      if (renameTitle) {
+        const conv = ensureCoachConversation();
+        const now = new Date().toISOString();
+        conv.aiTitle = renameTitle;
+        conv.title = renameTitle;
+        conv.updatedAt = now;
+        coachUpdatedAt = now;
+        coachTitleTried.add(conv.id);
+        $('#aiQuestion').value = '';
+        autoGrowCoachInput();
+        setCoachDraftAttachments([]);
+        coachMessages.push({ role: 'user', content: question, ts: now });
+        coachMessages.push({
+          role: 'assistant',
+          content: `已将当前对话标题改为「${renameTitle}」。`,
+          ts: new Date().toISOString(),
+        });
+        saveCoachConversation({ touch: false, push: true });
+        renderCoach();
+        setCoachStatus('已更新对话标题', 'good');
+        scrollCoachToBottom(true);
+        return;
+      }
+    }
+
+    const cfg = aiCfg();
+    if (!cfg.apiKey && !/localhost|127\.0\.0\.1/.test(cfg.base || '')) {
+      toast('先在设置里填模型的 API Key');
+      switchTab('settings');
       return;
     }
 
@@ -3819,6 +3950,7 @@ ${question}
         cacheText,
       ].filter(Boolean).join(' · ');
       saveCoachConversation({ push: true });
+      void maybeNameCoachConversation(coachActiveId);
       updateCoachBubble(assistantIndex, true);
       $('#coachThread')?.querySelectorAll('.coach-bubble')[assistantIndex]?.classList.remove('streaming');
       setCoachStatus(`已完成 · ${coachElapsed(startedAt)}${cacheText ? ` · ${cacheText}` : ''}`, 'good');
@@ -3875,6 +4007,7 @@ ${question}
     const removed = {
       id: conv.id,
       title: conv.title,
+      aiTitle: conv.aiTitle || '',
       messages: conv.messages,
       createdAt: conv.createdAt,
       updatedAt: conv.updatedAt,
@@ -4427,6 +4560,7 @@ ${question}
   }
 
   function switchTab(tab) {
+    closeCoachConversationMenu();
     state.tab = tab;
     $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${tab}`));
@@ -4438,12 +4572,15 @@ ${question}
   }
 
   function isEditableElement(el) {
-    return !!el && (
-      el.tagName === 'TEXTAREA'
-      || el.tagName === 'INPUT'
-      || el.tagName === 'SELECT'
-      || el.isContentEditable
-    );
+    if (!el) return false;
+    if (el.tagName === 'TEXTAREA' || el.isContentEditable) return true;
+    if (el.tagName !== 'INPUT') return false;
+    const type = String(el.type || 'text').toLowerCase();
+    return ![
+      'button', 'submit', 'reset', 'hidden', 'checkbox', 'radio',
+      'range', 'file', 'color', 'date', 'time', 'month', 'week',
+      'datetime-local',
+    ].includes(type);
   }
 
   function isCompactTouchLayout() {
@@ -5201,15 +5338,45 @@ ${question}
         runAI();
       }
     });
-    $('#coachEffort')?.addEventListener('change', (ev) => {
-      coachEffort = ev.target.value || 'high';
+    $('#coachEffort')?.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('.coach-effort-option');
+      if (!btn) return;
+      const next = btn.dataset.effort;
+      if (!next || next === coachEffort) return;
+      coachEffort = next;
       saveCoachConversation();
       renderAdvice();
     });
     $('#btnCoachReset')?.addEventListener('click', newCoachConversation);
     $('#btnCoachDelete')?.addEventListener('click', deleteCoachConversation);
-    $('#coachConversationSelect')?.addEventListener('change', (ev) => {
-      switchCoachConversation(ev.target.value);
+    const coachConvBtn = $('#coachConversationBtn');
+    const coachConvMenu = $('#coachConversationMenu');
+    coachConvBtn?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (!coachConvMenu) return;
+      const open = coachConvMenu.hidden;
+      setCoachConversationMenu(open);
+      if (open) {
+        const selected = coachConvMenu.querySelector('.coach-conv-option[aria-selected="true"]')
+          || coachConvMenu.querySelector('.coach-conv-option');
+        selected?.focus({ preventScroll: true });
+      }
+    });
+    coachConvMenu?.addEventListener('click', (ev) => {
+      const item = ev.target.closest('.coach-conv-option');
+      if (!item) return;
+      const id = item.dataset.convId;
+      closeCoachConversationMenu();
+      switchCoachConversation(id);
+    });
+    document.addEventListener('pointerdown', (ev) => {
+      if (!coachConvMenu || coachConvMenu.hidden) return;
+      if (!ev.target.closest('#coachConversationPicker')) closeCoachConversationMenu();
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape' || !coachConvMenu || coachConvMenu.hidden) return;
+      closeCoachConversationMenu();
+      coachConvBtn?.focus();
     });
     $('#coachChips')?.addEventListener('click', (ev) => {
       const chip = ev.target.closest('.chip-btn[data-q]');
@@ -7353,8 +7520,7 @@ ${question}
           saveCoachConversation({ touch: false });
           renderCoach();
           renderCoachConversations();
-          const effortEl = $('#coachEffort');
-          if (effortEl) effortEl.value = coachEffort;
+          renderCoachEffortControl();
           changed = true;
         }
       }

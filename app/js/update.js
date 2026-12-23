@@ -133,8 +133,8 @@
   function friendlyError(err) {
     const raw = String((err && err.message) || err || '').trim();
     if (!raw) return '更新失败，请稍后重试';
-    if (/Failed to fetch|NetworkError|Load failed|error sending request|timed out|timeout|network|dns/i.test(raw)) {
-      return '网络连接失败，请检查网络后重试';
+    if (/Failed to fetch|NetworkError|Load failed|error sending request|timed out|timeout|network|dns|超时|网络连接|检查网络/i.test(raw)) {
+      return raw.includes('超时') ? raw : '网络连接失败，请检查网络后重试';
     }
     return raw;
   }
@@ -176,14 +176,68 @@
     emit();
   }
 
-  async function checkAndroid() {
-    const res = await root.fetch(RELEASE_API, {
-      headers: { Accept: 'application/vnd.github+json' },
-      cache: 'no-store',
+  function fetchWithTimeout(url, options, timeoutMs) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = setTimeout(() => { try { controller && controller.abort(); } catch (_) { /* ignore */ } }, timeoutMs || 12000);
+    return root.fetch(url, controller ? { ...options, signal: controller.signal } : options)
+      .catch((err) => {
+        if (err && err.name === 'AbortError') throw new Error('检查更新超时，请检查网络后重试');
+        throw err;
+      })
+      .finally(() => clearTimeout(timer));
+  }
+
+  function checkAndroidNative() {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        clearTimeout(timer);
+        if (root.__aifitUpdateNativeCheck === onResult) {
+          try { delete root.__aifitUpdateNativeCheck; } catch (_) { root.__aifitUpdateNativeCheck = null; }
+        }
+      };
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        fn(value);
+      };
+      const onResult = (raw) => {
+        try {
+          const data = JSON.parse(String(raw || 'null'));
+          if (!data) return finish(reject, new Error('检查更新失败，请稍后重试'));
+          if (data.error) return finish(reject, new Error(String(data.error)));
+          finish(resolve, data);
+        } catch (err) {
+          finish(reject, err);
+        }
+      };
+      const timer = setTimeout(() => finish(reject, new Error('检查更新超时，请检查网络后重试')), 20000);
+      root.__aifitUpdateNativeCheck = onResult;
+      try {
+        root.AIFitUpdater.startCheckLatestRelease();
+      } catch (err) {
+        finish(reject, err);
+      }
     });
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`检查更新失败（HTTP ${res.status}）`);
-    const data = await res.json();
+  }
+
+  async function checkAndroid() {
+    let data = null;
+    if (root.AIFitUpdater && typeof root.AIFitUpdater.startCheckLatestRelease === 'function') {
+      // 稍等一帧，让“检查中…”先渲染出来；原生线程负责带超时的双源请求。
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      data = await checkAndroidNative();
+    } else {
+      const res = await fetchWithTimeout(RELEASE_API, {
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
+      }, 12000);
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`检查更新失败（HTTP ${res.status}）`);
+      data = await res.json();
+    }
+    if (!data) throw new Error('检查更新失败，请稍后重试');
     const version = normalizeVersion(data.tag_name || '');
     const info = extractAndroidUpdate(data);
     if (!info) {
@@ -334,6 +388,15 @@
       });
       return;
     }
+    if (ev.type === 'install_cancelled') {
+      setState({
+        status: 'available',
+        error: '',
+        message: ev.message || '未完成安装，可重新点击“更新”继续',
+        progress: null,
+      });
+      return;
+    }
     if (ev.type === 'error') {
       setState({
         status: 'error',
@@ -363,19 +426,22 @@
     setState({ interactive: true, error: '' });
 
     if (state.platform === 'android') {
-      if (state.status === 'permission') {
-        try {
-          if (root.AIFitUpdater.hasPendingUpdate && root.AIFitUpdater.hasPendingUpdate()) {
-            root.AIFitUpdater.installPending();
-            return cloneState();
-          }
-        } catch (_) { /* fall through to redownload */ }
-      }
       const latest = state.latest;
       if (!latest || !latest.url || !latest.sha256) {
         setState({ status: 'error', error: '更新包信息不完整，请重新检查更新', progress: null });
         return cloneState();
       }
+      try {
+        const pendingVersion = root.AIFitUpdater.getPendingVersion
+          ? String(root.AIFitUpdater.getPendingVersion() || '')
+          : '';
+        if (root.AIFitUpdater.hasPendingUpdate && root.AIFitUpdater.hasPendingUpdate()
+          && (!pendingVersion || pendingVersion === latest.version)) {
+          setState({ status: 'installing', error: '', message: '已打开系统安装器，请确认安装', progress: null });
+          root.AIFitUpdater.installPending();
+          return cloneState();
+        }
+      } catch (_) { /* fall through to redownload */ }
       try {
         setState({
           status: 'downloading',

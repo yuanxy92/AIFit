@@ -105,3 +105,61 @@ test('旧版单对话可迁移为多对话，清空也能同步', () => {
   ).coach;
   assert.equal(merged.conversations.length, 0);
 });
+
+
+test('对话标题按创建顺序编号，避免下拉框显示长内容', () => {
+  const labels = CF.coachConversationLabels([
+    { id: 'c', createdAt: '2026-12-23T02:00:00.000Z' },
+    { id: 'a', createdAt: '2026-12-23T01:00:00.000Z' },
+    { id: 'b', createdAt: '2026-12-23T03:00:00.000Z' },
+  ]);
+  assert.deepEqual(labels, { a: '对话 1', c: '对话 2', b: '对话 3' });
+  assert.deepEqual(CF.coachConversationLabels([
+    { id: 'z' }, { id: 'm' },
+  ]), { m: '对话 1', z: '对话 2' });
+});
+
+test('AI 对话标题清理为简短中文标题', () => {
+  assert.equal(CF.cleanCoachConversationTitle('标题：“本周训练负荷评估”\n说明文字'), '本周训练负荷评估');
+  assert.equal(CF.cleanCoachConversationTitle('硬拉进步检查。'), '硬拉进步检查');
+  assert.equal(CF.cleanCoachConversationTitle('这是一个非常非常长的标题内容啊'), '这是一个非常非常');
+  assert.equal(CF.cleanCoachConversationTitle('   '), '');
+});
+
+test('教练对话规范化保留 AI 标题并随同步合并', () => {
+  const named = CF.normalizeCoachState({
+    activeId: 'a',
+    conversations: [{
+      id: 'a',
+      title: '对话 1',
+      aiTitle: '硬拉进步检查',
+      createdAt: '2026-12-23T01:00:00.000Z',
+      updatedAt: '2026-12-23T05:00:00.000Z',
+      messages: [{ role: 'user', content: '硬拉最近有没有进步' }],
+    }],
+  });
+  assert.equal(named.conversations[0].aiTitle, '硬拉进步检查');
+  const merged = CF.mergeAiState(
+    { coach: named },
+    { coach: { conversations: [{
+      id: 'a',
+      title: '对话 1',
+      createdAt: '2026-12-23T01:00:00.000Z',
+      updatedAt: '2026-12-23T04:00:00.000Z',
+      messages: [{ role: 'user', content: '硬拉最近有没有进步' }],
+    }] } }
+  ).coach;
+  assert.equal(merged.conversations[0].aiTitle, '硬拉进步检查');
+  assert.equal(merged.conversations[0].updatedAt, '2026-12-23T05:00:00.000Z');
+});
+
+test('对话中可直接用自然语言修改当前对话标题', () => {
+  assert.equal(CF.parseCoachRenameCommand('把对话标题改成“硬拉进步”'), '硬拉进步');
+  assert.equal(CF.parseCoachRenameCommand('标题改为半马训练'), '半马训练');
+  assert.equal(CF.parseCoachRenameCommand('帮我把当前对话重命名为本周负荷评估吧'), '本周负荷评估');
+  assert.equal(CF.parseCoachRenameCommand('这个对话以后就叫半马备赛'), '半马备赛');
+  assert.equal(CF.parseCoachRenameCommand('改标题：硬拉技术检查'), '硬拉技术检查');
+  assert.equal(CF.parseCoachRenameCommand('标题改成什么比较好？'), '');
+  assert.equal(CF.parseCoachRenameCommand('怎么把对话标题改成别的'), '');
+  assert.equal(CF.parseCoachRenameCommand('今天练什么'), '');
+});

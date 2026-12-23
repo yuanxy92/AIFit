@@ -1485,6 +1485,62 @@
     return String(h >>> 0);
   };
 
+  CF.coachConversationLabels = function (conversations) {
+    const list = (Array.isArray(conversations) ? conversations : [])
+      .filter((c) => c && typeof c === 'object' && String(c.id || '').trim())
+      .slice()
+      .sort((a, b) => {
+        const ta = Date.parse(String(a.createdAt || '')) || 0;
+        const tb = Date.parse(String(b.createdAt || '')) || 0;
+        if (ta !== tb) return ta - tb;
+        const ia = String(a.id);
+        const ib = String(b.id);
+        return ia < ib ? -1 : (ia > ib ? 1 : 0);
+      });
+    const labels = {};
+    list.forEach((c, index) => {
+      labels[String(c.id)] = `对话 ${index + 1}`;
+    });
+    return labels;
+  };
+
+  CF.cleanCoachConversationTitle = function (raw, maxChars = 8) {
+    let s = String(raw == null ? '' : raw)
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find(Boolean) || '';
+    s = s.replace(/^(标题|对话标题|名称)[\s:：]+/i, '');
+    s = s.replace(/^[\s"'“”‘’《》〈〉【】\[\]（）()]+|[\s"'“”‘’《》〈〉【】\[\]（）()]+$/g, '');
+    s = s.replace(/[，。！？、；：.,!?;:]/g, ' ').replace(/\s+/g, ' ').trim();
+    const limit = Math.max(2, Number(maxChars) || 8);
+    return Array.from(s).slice(0, limit).join('');
+  };
+
+  CF.parseCoachRenameCommand = function (text) {
+    let s = String(text == null ? '' : text).trim();
+    if (!s || s.length > 80) return '';
+    s = s.replace(/[。！!？?]+$/g, '').trim();
+    const patterns = [
+      /^(?:请|帮我|麻烦)?\s*(?:把|将)?\s*(?:这个|当前|本)?\s*(?:对话|会话)?\s*(?:的)?\s*标题\s*(?:改成|改为|换成|设为|设置成|定为|改作|叫作|叫)\s*(.+)$/i,
+      /^(?:请|帮我|麻烦)?\s*(?:把|将)?\s*(?:这个|当前|本)?\s*(?:对话|会话)\s*(?:标题)?\s*(?:改名|重命名|起名|命名)(?:为|成|叫|作)?\s*(.+)$/i,
+      /^(?:对话)?\s*(?:标题|名字|名称)\s*(?:改成|改为|换成|设为|设置成|定为)\s*(.+)$/i,
+      /^(?:请|帮我|麻烦)?\s*改(?:个|下)?\s*标题\s*(?:为|成|叫|：|:)?\s*(.+)$/i,
+      /^(?:这个|当前|本)?\s*对话\s*(?:以后|之后)?\s*(?:就)?叫\s*(.+)$/i,
+    ];
+    let raw = '';
+    for (const re of patterns) {
+      const m = s.match(re);
+      if (m) { raw = m[1]; break; }
+    }
+    if (!raw) return '';
+    raw = raw.replace(/^(?:叫|为|成)\s*/, '');
+    raw = raw.replace(/^[「“"'《【\[]+|[」”"'》】\]]+$/g, '');
+    raw = raw.replace(/(?:吧|谢谢|麻烦了|就行|就好)\s*$/g, '').trim();
+    if (!raw || /[?？]|什么|怎么|如何|为什么|吗|呢|哪个|哪种/.test(raw)) return '';
+    const title = CF.cleanCoachConversationTitle(raw, 8);
+    return Array.from(title).length >= 2 ? title : '';
+  };
+
   CF.normalizeCoachState = function (input, maxMessages = 40) {
     const src = input && typeof input === 'object' ? input : null;
     if (!src) return null;
@@ -1520,6 +1576,7 @@
         conversations.push({
           id,
           title: String(c.title || ''),
+          aiTitle: String(c.aiTitle || '').trim(),
           messages,
           createdAt: String(c.createdAt || '') || messages[0]?.ts || '',
           updatedAt: String(c.updatedAt || '') || messages[messages.length - 1]?.ts || '',
@@ -1533,6 +1590,7 @@
         conversations.push({
           id: 'legacy',
           title: '',
+          aiTitle: '',
           messages,
           createdAt: messages[0]?.ts || oldUpdatedAt || '',
           updatedAt: oldUpdatedAt || messages[messages.length - 1]?.ts || '',
