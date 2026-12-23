@@ -147,6 +147,8 @@
     }
     .button.secondary { background: var(--surface); }
     .platforms { margin-top: 18px; color: var(--muted); font-size: 13px; }
+    .platforms a { color: var(--accent-strong); font-weight: 650; }
+    .platforms a:hover { text-decoration: underline; }
 
     .hero-visual {
       position: relative;
@@ -762,10 +764,10 @@
           数据在你自己的 GitHub，分析用你自己配置的大模型 API，输入就是截图、语音和随手一句文字。
         </p>
         <div class="actions">
-          <a class="button primary" href="#start">查看快速开始</a>
-          <a class="button secondary" href="#features">了解功能</a>
+          <a class="button primary" id="downloadAndroid" href="https://github.com/yuanxy92/AIFit/releases/latest/download/AIFit-1.5.1-android.apk">下载 Android APK</a>
+          <a class="button secondary" id="downloadMac" href="https://github.com/yuanxy92/AIFit/releases/latest/download/AIFit-1.5.1-mac-arm64.dmg">下载 macOS DMG</a>
         </div>
-        <div class="platforms">支持 macOS 与 Android，也可在浏览器中使用。</div>
+        <div class="platforms">当前版本 <span id="downloadVersion">v1.5.1</span> · macOS（Apple Silicon）与 Android · <a href="#start">查看快速开始</a></div>
       </div>
 
       <div class="hero-visual" aria-hidden="true">
@@ -1032,16 +1034,26 @@
       <div class="changelog-list">
         <article class="log-release latest reveal" style="--reveal-delay: 0ms">
           <div class="log-meta">
-            <span class="log-version">v1.5.0</span>
+            <span class="log-version">v1.5.1</span>
             <span class="log-date">2026-12-23</span>
             <span class="log-latest-tag">最新</span>
+          </div>
+          <div class="log-body">
+            <h3>个人训练设定跨端同步</h3>
+            <p>训练目标、教练长期备忘、处方可用时间、每周训练次数、目标体重和比赛日期统一写入 GitHub 并同步到各端，让 AI 建议和练前处方的背景设定保持一致。</p>
+          </div>
+        </article>
+        <article class="log-release reveal" style="--reveal-delay: 50ms">
+          <div class="log-meta">
+            <span class="log-version">v1.5.0</span>
+            <span class="log-date">2026-12-23</span>
           </div>
           <div class="log-body">
             <h3>AI 教练体验成型</h3>
             <p>多对话支持自定义菜单与思考强度切换，首次回复后自动生成短标题，也可以直接在对话里改标题；同时修复 Android 更新检查和手机端教练页布局。</p>
           </div>
         </article>
-        <article class="log-release reveal" style="--reveal-delay: 60ms">
+        <article class="log-release reveal" style="--reveal-delay: 100ms">
           <div class="log-meta">
             <span class="log-version">v1.4.0</span>
             <span class="log-date">2026-12-23</span>
@@ -1051,7 +1063,7 @@
             <p>新增 AI 周报/月报并直接提交到 GitHub；加入可启停的挂件机制和半马跑步专项；统一训练时长口径，支持从截图时间轴估算并回填历史记录时长。</p>
           </div>
         </article>
-        <article class="log-release reveal" style="--reveal-delay: 120ms">
+        <article class="log-release reveal" style="--reveal-delay: 150ms">
           <div class="log-meta">
             <span class="log-version">v1.3.0</span>
             <span class="log-date">2026-12-23</span>
@@ -1061,7 +1073,7 @@
             <p>AI 教练可以写入训练记录、备注、身体数据和长期备忘，所有修改先生成待确认卡片；新增“AI 今日重点”和工具结果卡片，训练日边界统一为每天 04:00。</p>
           </div>
         </article>
-        <article class="log-release reveal" style="--reveal-delay: 180ms">
+        <article class="log-release reveal" style="--reveal-delay: 200ms">
           <div class="log-meta">
             <span class="log-version">v1.2.0</span>
             <span class="log-date">2026-12-23</span>
@@ -1071,7 +1083,7 @@
             <p>接入 nanoharness，AI 教练通过 5 个只读工具查询真实训练数据；新增 6 套精选深色主题与 6 套浅色主题，深浅主题分别保存。</p>
           </div>
         </article>
-        <article class="log-release reveal" style="--reveal-delay: 240ms">
+        <article class="log-release reveal" style="--reveal-delay: 250ms">
           <div class="log-meta">
             <span class="log-version">v1.1.0</span>
             <span class="log-date">2026-12-22</span>
@@ -1150,6 +1162,25 @@
       art.addEventListener('mouseleave', function () { paused = false; });
       show(0);
       schedule();
+    })();
+    (function () {
+      var api = 'https://api.github.com/repos/yuanxy92/AIFit/releases/latest';
+      var android = document.getElementById('downloadAndroid');
+      var mac = document.getElementById('downloadMac');
+      var versionEl = document.getElementById('downloadVersion');
+      if (!android || !mac || !window.fetch) return;
+      fetch(api, { headers: { Accept: 'application/vnd.github+json' } })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (release) {
+          if (!release || !release.tag_name || !Array.isArray(release.assets)) return;
+          var version = String(release.tag_name).replace(/^v/i, '');
+          var apk = release.assets.find(function (a) { return /^AIFit-.*-android\.apk$/.test(a.name || ''); });
+          var dmg = release.assets.find(function (a) { return /^AIFit-.*-mac-arm64\.dmg$/.test(a.name || ''); });
+          if (apk && apk.browser_download_url) android.href = apk.browser_download_url;
+          if (dmg && dmg.browser_download_url) mac.href = dmg.browser_download_url;
+          if (versionEl && version) versionEl.textContent = 'v' + version;
+        })
+        .catch(function () {});
     })();
     (function () {
       var reveals = Array.prototype.slice.call(document.querySelectorAll('.reveal'));
