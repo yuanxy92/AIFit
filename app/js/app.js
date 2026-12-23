@@ -32,6 +32,7 @@
 
   const DEFAULT_SETTINGS = {
     phase: '训练记录',
+    language: 'zh',
     theme: 'dark',
     darkTheme: 'default',
     lightTheme: 'default',

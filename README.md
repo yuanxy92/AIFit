@@ -6,6 +6,8 @@
 
 <p align="center"><strong>数据在自己的 GitHub，分析用自己的大模型 API。</strong></p>
 
+<p align="center"><a href="README.en.md">English</a> · <strong>简体中文</strong></p>
+
 <p align="center">
   完全开源 · 轻量 · AI 原生<br />
   截图 / 语音 / 文字，丢过来就能记
@@ -44,7 +46,7 @@ AIFit 是一个**完全开源、轻量、AI 原生**的个人训练记录工具�
 
 你只需要发截图、说一句或写一段训练内容，AI 就会把它整理成结构化的训练记录、统计和教练建议，再由你确认保存。
 
-**当前版本：v1.3.0** · [查看变更](CHANGELOG.md) · [下载 Android / macOS](https://github.com/yuanxy92/AIFit/releases/latest)
+**当前版本：v1.5.3** · [查看变更](CHANGELOG.md) · [下载 Android / macOS](https://github.com/yuanxy92/AIFit/releases/latest)
 
 ## 为什么是 AIFit
 

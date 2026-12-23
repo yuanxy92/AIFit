@@ -20,8 +20,8 @@ AIFit (com.yuanxy.crossfit) — 本地优先的健身与跑步训练记录工具
 - 官网：https://aifit.xiaoyunyuan.net
 - 发布页：https://github.com/yuanxy92/AIFit/releases
 - 问题反馈：https://github.com/yuanxy92/AIFit/issues
-- 目标构建标签：`v1.5.2`
-- 版本：`1.5.2`（versionCode 53）
+- 目标构建标签：`v1.5.3`
+- 版本：`1.5.3`（versionCode 54）
 - 构建元数据草稿：https://github.com/yuanxy92/AIFit/blob/main/fdroid/com.yuanxy.crossfit.yml
 - 构建说明：https://github.com/yuanxy92/AIFit/blob/main/docs/FDROID.md
 
@@ -44,7 +44,7 @@ cd android
 JAVA_HOME=/path/to/jdk-17 ANDROID_HOME=/path/to/android-sdk ./gradlew assembleRelease --no-daemon
 ```
 
-没有本地 keystore 时会输出 `android/app/build/outputs/apk/release/app-release-unsigned.apk`，可供 F-Droid 签名。已从公开标签 `v1.5.2` 重新克隆验证构建通过。
+没有本地 keystore 时会输出 `android/app/build/outputs/apk/release/app-release-unsigned.apk`，可供 F-Droid 签名。已从公开标签 `v1.5.3` 重新克隆验证构建通过。
 
 ### 需要说明的点
 
