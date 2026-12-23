@@ -163,3 +163,110 @@ test('对话中可直接用自然语言修改当前对话标题', () => {
   assert.equal(CF.parseCoachRenameCommand('怎么把对话标题改成别的'), '');
   assert.equal(CF.parseCoachRenameCommand('今天练什么'), '');
 });
+
+test('训练目标、教练备忘与处方时间按字段合并，互不覆盖', () => {
+  const local = {
+    profile: {
+      goalText: '12 周后半马跑进 1:50',
+      coachMemory: '旧备忘',
+      prescriptionMinutes: 60,
+      fieldUpdatedAt: {
+        goalText: '2026-12-23T05:00:00.000Z',
+        coachMemory: '2026-12-23T01:00:00.000Z',
+        prescriptionMinutes: '2026-12-23T02:00:00.000Z',
+      },
+    },
+  };
+  const remote = {
+    profile: {
+      goalText: '旧目标',
+      coachMemory: '扁平足，跑步后前掌内侧易磨',
+      prescriptionMinutes: 30,
+      fieldUpdatedAt: {
+        goalText: '2026-12-23T03:00:00.000Z',
+        coachMemory: '2026-12-23T06:00:00.000Z',
+        prescriptionMinutes: '2026-12-23T00:00:00.000Z',
+      },
+    },
+  };
+  const merged = CF.mergeAiState(local, remote).profile;
+  assert.equal(merged.goalText, '12 周后半马跑进 1:50');
+  assert.equal(merged.coachMemory, '扁平足，跑步后前掌内侧易磨');
+  assert.equal(merged.prescriptionMinutes, 60);
+  assert.equal(merged.fieldUpdatedAt.goalText, '2026-12-23T05:00:00.000Z');
+  assert.equal(merged.fieldUpdatedAt.coachMemory, '2026-12-23T06:00:00.000Z');
+  assert.equal(merged.updatedAt, '2026-12-23T06:00:00.000Z');
+});
+
+test('清空目标或备忘的新操作可以同步到其他设备', () => {
+  const local = {
+    profile: {
+      goalText: '',
+      coachMemory: '',
+      prescriptionMinutes: 45,
+      fieldUpdatedAt: {
+        goalText: '2026-12-23T07:00:00.000Z',
+        coachMemory: '2026-12-23T08:00:00.000Z',
+        prescriptionMinutes: '2026-12-23T09:00:00.000Z',
+      },
+    },
+  };
+  const remote = {
+    profile: {
+      goalText: '旧目标',
+      coachMemory: '旧备忘',
+      prescriptionMinutes: 60,
+      updatedAt: '2026-12-23T03:00:00.000Z',
+    },
+  };
+  const merged = CF.mergeAiState(local, remote).profile;
+  assert.equal(merged.goalText, '');
+  assert.equal(merged.coachMemory, '');
+  assert.equal(merged.prescriptionMinutes, 45);
+});
+
+test('旧版本地默认值与远端目标、备忘互补，不产生无意义 profile', () => {
+  const emptyLocal = { profile: { goalText: '', coachMemory: '', prescriptionMinutes: 45, fieldUpdatedAt: {} } };
+  const remote = {
+    profile: {
+      goalText: '力量增肌',
+      coachMemory: '每周三不能练',
+      prescriptionMinutes: 60,
+      updatedAt: '2026-12-23T03:00:00.000Z',
+    },
+  };
+  const merged = CF.mergeAiState(emptyLocal, remote).profile;
+  assert.equal(merged.goalText, '力量增肌');
+  assert.equal(merged.coachMemory, '每周三不能练');
+  assert.equal(merged.prescriptionMinutes, 60);
+  assert.equal(CF.mergeAiState({ profile: emptyLocal.profile }, {}).profile, undefined);
+  assert.equal(CF.mergeProfileState(emptyLocal.profile, null), null);
+});
+
+test('每周训练次数、目标体重与比赛日期也会随个人设定同步', () => {
+  const local = {
+    profile: {
+      weeklyGoal: 5,
+      targetWeight: '72.5',
+      raceDate: '2027-04-18',
+      fieldUpdatedAt: {
+        weeklyGoal: '2026-12-23T10:00:00.000Z',
+        targetWeight: '2026-12-23T10:00:00.000Z',
+        raceDate: '2026-12-23T10:00:00.000Z',
+      },
+    },
+  };
+  const remote = {
+    profile: {
+      weeklyGoal: 3,
+      targetWeight: '75',
+      raceDate: '2027-03-01',
+      updatedAt: '2026-12-23T03:00:00.000Z',
+    },
+  };
+  const merged = CF.mergeAiState(local, remote).profile;
+  assert.equal(merged.weeklyGoal, 5);
+  assert.equal(merged.targetWeight, '72.5');
+  assert.equal(merged.raceDate, '2027-04-18');
+  assert.equal(merged.prescriptionMinutes, 45);
+});

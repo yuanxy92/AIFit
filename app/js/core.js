@@ -1667,6 +1667,107 @@
     };
   };
 
+  const PROFILE_FIELDS = ['goalText', 'coachMemory', 'prescriptionMinutes', 'weeklyGoal', 'targetWeight', 'raceDate'];
+  const PROFILE_DEFAULTS = {
+    goalText: '',
+    coachMemory: '',
+    prescriptionMinutes: 45,
+    weeklyGoal: 4,
+    targetWeight: '',
+    raceDate: '',
+  };
+
+  function cleanProfileField(field, value) {
+    if (field === 'goalText') return String(value == null ? '' : value).trim().slice(0, 500);
+    if (field === 'coachMemory') return String(value == null ? '' : value).trim().slice(0, 800);
+    if (field === 'prescriptionMinutes') {
+      const n = Math.round(Number(value));
+      if (!Number.isFinite(n) || n <= 0) return 45;
+      return Math.min(240, Math.max(5, n));
+    }
+    if (field === 'weeklyGoal') {
+      const n = Math.round(Number(value));
+      if (!Number.isFinite(n) || n <= 0) return 4;
+      return Math.min(21, Math.max(1, n));
+    }
+    if (field === 'targetWeight') {
+      const raw = String(value == null ? '' : value).trim();
+      if (!raw) return '';
+      const n = Number(raw);
+      return Number.isFinite(n) && n > 0 && n < 500 ? String(Math.round(n * 10) / 10) : '';
+    }
+    if (field === 'raceDate') {
+      const raw = String(value == null ? '' : value).trim();
+      return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : '';
+    }
+    return value;
+  }
+
+  function profileFieldEmpty(field, value) {
+    const def = PROFILE_DEFAULTS[field];
+    if (typeof def === 'number') return Number(value) === def;
+    return !String(value || '').trim();
+  }
+
+  CF.normalizeProfileState = function (src) {
+    if (!src || typeof src !== 'object') return null;
+    const rawTimes = src.fieldUpdatedAt && typeof src.fieldUpdatedAt === 'object' ? src.fieldUpdatedAt : {};
+    const baseTime = String(src.updatedAt || '').trim();
+    const out = { fields: {}, times: {}, has: {}, meaningful: false };
+    PROFILE_FIELDS.forEach((field) => {
+      if (!Object.prototype.hasOwnProperty.call(src, field)) return;
+      const value = cleanProfileField(field, src[field]);
+      const time = String(rawTimes[field] || baseTime || '').trim();
+      out.fields[field] = value;
+      out.times[field] = time;
+      out.has[field] = true;
+      if (!profileFieldEmpty(field, value) || time) out.meaningful = true;
+    });
+    return out.meaningful ? out : null;
+  };
+
+  /* 训练目标、教练长期备忘、处方可用时间：按字段更新时间合并，清除操作也能跨端生效 */
+  CF.mergeProfileState = function (local, remote) {
+    const L = CF.normalizeProfileState(local);
+    const R = CF.normalizeProfileState(remote);
+    if (!L && !R) return null;
+    const values = {};
+    const times = {};
+    PROFILE_FIELDS.forEach((field) => {
+      const lv = L && L.has[field] ? L.fields[field] : undefined;
+      const rv = R && R.has[field] ? R.fields[field] : undefined;
+      const lt = L ? (L.times[field] || '') : '';
+      const rt = R ? (R.times[field] || '') : '';
+      let pickLocal = true;
+      if (lv === undefined && rv === undefined) {
+        values[field] = undefined;
+        times[field] = '';
+        return;
+      }
+      if (lv === undefined) pickLocal = false;
+      else if (rv === undefined) pickLocal = true;
+      else {
+        const lTime = Date.parse(lt) || 0;
+        const rTime = Date.parse(rt) || 0;
+        if (lTime !== rTime) pickLocal = lTime > rTime;
+        else if (!lTime) {
+          const lEmpty = profileFieldEmpty(field, lv);
+          const rEmpty = profileFieldEmpty(field, rv);
+          if (lEmpty !== rEmpty) pickLocal = !lEmpty;
+        }
+      }
+      values[field] = pickLocal ? lv : rv;
+      times[field] = pickLocal ? lt : rt;
+    });
+    const out = { fieldUpdatedAt: {} };
+    PROFILE_FIELDS.forEach((field) => {
+      out[field] = values[field] === undefined ? PROFILE_DEFAULTS[field] : values[field];
+      out.fieldUpdatedAt[field] = times[field] || '';
+    });
+    out.updatedAt = PROFILE_FIELDS.map((f) => out.fieldUpdatedAt[f]).filter(Boolean).sort().pop() || '';
+    return out;
+  };
+
   CF.mergeAiState = function (local, remote) {
     const L = local && typeof local === 'object' ? local : {};
     const R = remote && typeof remote === 'object' ? remote : {};
@@ -1678,13 +1779,16 @@
       if (!b) return a;
       return timeOf(b) > timeOf(a) ? b : a;
     };
-    return {
+    const out = {
       schema: 1,
       heroInsight: pick('heroInsight'),
       advice: pick('advice'),
       prescription: pick('prescription'),
       coach: CF.mergeCoachState(L.coach, R.coach),
+      profile: CF.mergeProfileState(L.profile, R.profile),
     };
+    if (!out.profile) delete out.profile;
+    return out;
   };
 
   CF.statsBrief = function (agg, prevAgg, range) {

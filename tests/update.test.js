@@ -54,7 +54,7 @@ test('本地自然日判断可用于每日最多检查一次', () => {
 
 test('自动更新配置与平台桥接已接入', () => {
   const tauri = JSON.parse(read('src-tauri/tauri.conf.json'));
-  assert.equal(tauri.version, '1.5.0');
+  assert.equal(tauri.version, '1.5.1');
   assert.equal(tauri.app.withGlobalTauri, true);
   assert.equal(tauri.bundle.createUpdaterArtifacts, true);
   assert.ok(tauri.plugins.updater.pubkey.length > 20);

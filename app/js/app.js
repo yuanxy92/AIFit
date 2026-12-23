@@ -54,6 +54,8 @@
     ai: { preset: 'deepseek', base: 'https://api.deepseek.com', model: 'deepseek-flash', apiKey: '', useProxy: true },
   };
 
+  const PROFILE_FIELDS = ['goalText', 'coachMemory', 'prescriptionMinutes', 'weeklyGoal', 'targetWeight', 'raceDate'];
+
   const state = {
     entries: [],
     settings: JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
@@ -67,6 +69,9 @@
     tombs: {},
     appliedFixes: [],
     trash: [],
+    profileUpdatedAt: {
+      goalText: '', coachMemory: '', prescriptionMinutes: '', weeklyGoal: '', targetWeight: '', raceDate: '',
+    },
     daySha: {},
     dayHash: {},
     idxHash: {},
@@ -132,6 +137,9 @@
           state.settings.widgets = window.CFWidgets ? CFWidgets.defaultIds() : [];
         }
         state.tombs = data.tombstones || {};
+        const rawProfileTimes = data.profileUpdatedAt && typeof data.profileUpdatedAt === 'object' ? data.profileUpdatedAt : {};
+        state.profileUpdatedAt = {};
+        PROFILE_FIELDS.forEach((field) => { state.profileUpdatedAt[field] = String(rawProfileTimes[field] || ''); });
         state.daySha = data.daySha || {};
         state.dayHash = data.dayHash || {};
         state.idxHash = data.idxHash || {};
@@ -182,6 +190,7 @@
         settings: state.settings,
         entries: state.entries,
         tombstones: state.tombs,
+        profileUpdatedAt: state.profileUpdatedAt,
         appliedFixes: state.appliedFixes,
         trash: state.trash,
         advice: state.advice ? { ...state.advice, loading: false, error: '' } : null,
@@ -2841,10 +2850,28 @@
   }
 
   function syncGoalInputs() {
+    const now = new Date().toISOString();
+    let changed = false;
     const goal = $('#goalInput');
-    if (goal) state.settings.goalText = goal.value.trim().slice(0, 500);
+    if (goal) {
+      const next = goal.value.trim().slice(0, 500);
+      if (next !== (state.settings.goalText || '')) {
+        state.settings.goalText = next;
+        state.profileUpdatedAt.goalText = now;
+        changed = true;
+      }
+    }
     const memory = $('#coachMemoryInput');
-    if (memory) state.settings.coachMemory = memory.value.trim().slice(0, 800);
+    if (memory) {
+      const next = memory.value.trim().slice(0, 800);
+      if (next !== (state.settings.coachMemory || '')) {
+        state.settings.coachMemory = next;
+        state.profileUpdatedAt.coachMemory = now;
+        changed = true;
+      }
+    }
+    if (changed) schedulePush();
+    return changed;
   }
 
   function renderInsights() {
@@ -4053,7 +4080,9 @@ ${question}
   function restoreProposalSnapshot(before, entriesChanged) {
     state.entries = before.entries;
     state.advice = before.advice;
+    const profileChanged = (state.settings.coachMemory || '') !== (before.coachMemory || '');
     state.settings.coachMemory = before.coachMemory;
+    if (profileChanged) state.profileUpdatedAt.coachMemory = new Date().toISOString();
     const memInput = $('#coachMemoryInput');
     if (memInput) memInput.value = before.coachMemory;
     save();
@@ -4062,14 +4091,17 @@ ${question}
       renderHero();
       renderEntryList();
       renderStats();
+    } else if (profileChanged) {
+      schedulePush();
     }
     if (state.tab === 'insights') renderInsights();
   }
 
   function finishProposalEffects(effects) {
     save();
+    if (effects?.profileChanged) schedulePush();
     if (!effects?.entriesChanged) {
-      if (state.tab === 'insights' && effects?.adviceChanged) renderInsights();
+      if (state.tab === 'insights' && (effects?.adviceChanged || effects?.profileChanged)) renderInsights();
       return;
     }
     schedulePush();
@@ -4093,6 +4125,7 @@ ${question}
     let message = '已应用修改';
     let refreshHero = false;
     let adviceChanged = false;
+    let profileChanged = false;
 
     if (proposal.type === 'workout_update') {
       const date = String(payload.date || '');
@@ -4210,6 +4243,8 @@ ${question}
       if (!text) return { ok: false, message: '备忘内容为空' };
       const old = String(state.settings.coachMemory || '').trim();
       state.settings.coachMemory = (payload.mode === 'replace' ? text : [old, text].filter(Boolean).join('\n')).slice(0, 800);
+      state.profileUpdatedAt.coachMemory = now;
+      profileChanged = true;
       const memInput = $('#coachMemoryInput');
       if (memInput && document.activeElement !== memInput) memInput.value = state.settings.coachMemory;
       message = '已更新教练长期备忘';
@@ -4217,7 +4252,7 @@ ${question}
       return { ok: false, message: '不支持的修改类型' };
     }
 
-    const effects = { entriesChanged, changedDate, refreshHero, adviceChanged, type: proposal.type };
+    const effects = { entriesChanged, changedDate, refreshHero, adviceChanged, profileChanged, type: proposal.type };
     if (!options.deferEffects) finishProposalEffects(effects);
     if (!options.deferUndo) {
       showUndo(`AI 已修改：${proposal.title || message}`, () => {
@@ -4237,6 +4272,7 @@ ${question}
     let changedDate = '';
     let refreshHero = false;
     let adviceChanged = false;
+    let profileChanged = false;
     const applied = [];
     for (const p of list) {
       const res = applyAgentProposal(p, { before, skipSnapshot: true, deferEffects: true, deferUndo: true });
@@ -4250,8 +4286,9 @@ ${question}
       if (fx.changedDate) changedDate = fx.changedDate;
       refreshHero = refreshHero || !!fx.refreshHero;
       adviceChanged = adviceChanged || !!fx.adviceChanged;
+      profileChanged = profileChanged || !!fx.profileChanged;
     }
-    const effects = { entriesChanged, changedDate, refreshHero, adviceChanged };
+    const effects = { entriesChanged, changedDate, refreshHero, adviceChanged, profileChanged };
     finishProposalEffects(effects);
     const appliedCount = applied.length;
     showUndo(`AI 已批量修改 ${appliedCount} 项`, () => {
@@ -5401,6 +5438,10 @@ ${question}
       }
       if (btn.dataset.heroAct === 'refresh') void generateHeroInsight({ manual: true, force: true });
     });
+    $('#goalInput')?.addEventListener('change', () => {
+      syncGoalInputs();
+      save();
+    });
     $('#coachMemoryInput')?.addEventListener('change', () => {
       syncGoalInputs();
       save();
@@ -5432,8 +5473,13 @@ ${question}
     $('#prescriptionMinutesChips')?.addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-minutes]');
       if (!btn) return;
-      state.settings.prescriptionMinutes = Number(btn.dataset.minutes) || 45;
-      save();
+      const next = Number(btn.dataset.minutes) || 45;
+      if (next !== (Number(state.settings.prescriptionMinutes) || 45)) {
+        state.settings.prescriptionMinutes = next;
+        state.profileUpdatedAt.prescriptionMinutes = new Date().toISOString();
+        save();
+        schedulePush();
+      }
       renderPrescription(!!(aiCfg().apiKey && aiCfg().model));
     });
     $('#btnGeneratePrescription')?.addEventListener('click', () => {
@@ -7370,8 +7416,32 @@ ${question}
     return `${root}/ai/state.json`;
   }
 
+  function profileFieldValue(field) {
+    if (field === 'prescriptionMinutes') return Number(state.settings.prescriptionMinutes) || 45;
+    if (field === 'weeklyGoal') return Number(state.settings.weeklyGoal) || 4;
+    return String(state.settings[field] || '').trim();
+  }
+
+  function exportProfileState() {
+    const times = state.profileUpdatedAt || {};
+    const profile = { fieldUpdatedAt: {} };
+    let meaningful = false;
+    PROFILE_FIELDS.forEach((field) => {
+      const value = profileFieldValue(field);
+      const time = String(times[field] || '');
+      profile[field] = value;
+      profile.fieldUpdatedAt[field] = time;
+      if (value !== DEFAULT_SETTINGS[field] || time) meaningful = true;
+    });
+    if (!meaningful) return null;
+    profile.updatedAt = PROFILE_FIELDS.map((f) => profile.fieldUpdatedAt[f]).filter(Boolean).sort().pop() || '';
+    return profile;
+  }
+
   function exportAiState() {
     const payload = { schema: 1, heroInsight: null, advice: null, prescription: null };
+    const profile = exportProfileState();
+    if (profile) payload.profile = profile;
     if (state.heroInsight && state.heroInsight.text) {
       payload.heroInsight = {
         date: state.heroInsight.date || '',
@@ -7417,10 +7487,14 @@ ${question}
     return payload;
   }
 
+  function aiPayloadEmpty(payload) {
+    return !payload.heroInsight && !payload.advice && !payload.prescription && !payload.profile
+      && !(payload.coach && payload.coach.conversations && payload.coach.conversations.length);
+  }
+
   function aiStateNeedsPush() {
     const payload = exportAiState();
-    const empty = !payload.heroInsight && !payload.advice && !payload.prescription
-      && !(payload.coach && payload.coach.conversations && payload.coach.conversations.length);
+    const empty = aiPayloadEmpty(payload);
     if (empty && !state.aiRemoteSha) return false;
     return state.aiRemoteCanon !== canon(JSON.stringify(payload, null, 1));
   }
@@ -7429,6 +7503,25 @@ ${question}
     if (!merged) return false;
     const today = CF.todayISO();
     let changed = false;
+
+    const profile = CF.normalizeProfileState(merged.profile);
+    if (profile) {
+      PROFILE_FIELDS.forEach((field) => {
+        if (!profile.has[field]) return;
+        const next = profile.fields[field];
+        const cur = profileFieldValue(field);
+        if (next !== cur) {
+          state.settings[field] = next;
+          changed = true;
+        }
+      });
+      state.profileUpdatedAt = {};
+      PROFILE_FIELDS.forEach((field) => { state.profileUpdatedAt[field] = profile.times[field] || ''; });
+      const goalInput = $('#goalInput');
+      if (goalInput && document.activeElement !== goalInput) goalInput.value = state.settings.goalText || '';
+      const memInput = $('#coachMemoryInput');
+      if (memInput && document.activeElement !== memInput) memInput.value = state.settings.coachMemory || '';
+    }
 
     const h = merged.heroInsight;
     if (h && h.text && h.date === today) {
@@ -8068,8 +8161,7 @@ ${question}
 
       const aiPath = aiStatePath();
       const aiPayload = exportAiState();
-      const aiEmpty = !aiPayload.heroInsight && !aiPayload.advice && !aiPayload.prescription
-        && !(aiPayload.coach && aiPayload.coach.conversations && aiPayload.coach.conversations.length);
+      const aiEmpty = aiPayloadEmpty(aiPayload);
       const aiText = JSON.stringify(aiPayload, null, 1);
       const aiCanon = canon(aiText);
       let aiOp = null;
