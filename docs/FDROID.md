@@ -5,7 +5,7 @@
 - 应用包名：`com.yuanxy.crossfit`
 - 开源许可证：MIT，见仓库根目录 `LICENSE`
 - 源码仓库：<https://github.com/yuanxy92/AIFit>
-- 当前 F-Droid 构建标签：`v1.5.4`（对应版本 `1.5.4`，`versionCode 55`）
+- 当前 F-Droid 构建标签：`v1.5.5`（对应版本 `1.5.5`，`versionCode 56`）
 - 构建元数据草稿：`fdroid/com.yuanxy.crossfit.yml`
 - 分发说明：F-Droid 会从源码重新构建并用 F-Droid 签名，无法直接覆盖已安装的官网 APK；切换前请先导出备份并卸载旧版本。
 

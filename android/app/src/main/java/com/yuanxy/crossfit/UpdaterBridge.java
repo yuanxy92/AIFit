@@ -27,6 +27,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -40,6 +42,8 @@ import java.util.regex.Pattern;
 public class UpdaterBridge {
     private static final String UPDATE_URL_PREFIX =
             "https://github.com/yuanxy92/AIFit/releases/download/";
+    private static final String MIRROR_URL_PREFIX =
+            "https://aifit.xiaoyunyuan.net/downloads/";
     private static final Pattern SHA256_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
     private static final String RELEASE_LATEST_API =
             "https://api.github.com/repos/yuanxy92/AIFit/releases/latest";
@@ -141,12 +145,15 @@ public class UpdaterBridge {
     }
 
     @JavascriptInterface
-    public void downloadAndInstall(String url, String sha256, String version) {
+    public void downloadAndInstall(String primaryUrl, String fallbackUrl, String sha256, String version) {
         if (downloading) {
             emitError("正在下载更新，请稍候");
             return;
         }
-        if (url == null || !url.startsWith(UPDATE_URL_PREFIX) || !url.endsWith(".apk")) {
+        List<String> candidates = new ArrayList<>();
+        addAllowedUrl(candidates, primaryUrl);
+        addAllowedUrl(candidates, fallbackUrl);
+        if (candidates.isEmpty()) {
             emitError("更新地址无效");
             return;
         }
@@ -166,9 +173,6 @@ public class UpdaterBridge {
         emitEvent("start", safeVersion, 0, 0, -1, "开始下载");
 
         executor.execute(() -> {
-            HttpURLConnection conn = null;
-            InputStream in = null;
-            FileOutputStream out = null;
             try {
                 File dir = new File(activity.getCacheDir(), "updates");
                 if (!dir.exists() && !dir.mkdirs()) {
@@ -177,81 +181,111 @@ public class UpdaterBridge {
                 cleanOldFiles(dir);
                 File target = new File(dir, "AIFit-" + safeVersion + ".apk");
                 File part = new File(dir, target.getName() + ".part");
-                if (part.exists() && !part.delete()) {
-                    throw new Exception("无法清理旧的下载文件");
-                }
-
-                conn = (HttpURLConnection) new URL(url).openConnection();
-                conn.setInstanceFollowRedirects(true);
-                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                conn.setReadTimeout(READ_TIMEOUT_MS);
-                conn.setRequestProperty("Accept", "application/octet-stream");
-                conn.setRequestProperty("User-Agent", "AIFit-Android/" + safeVersion);
-
-                int code = conn.getResponseCode();
-                if (code != HttpURLConnection.HTTP_OK) {
-                    throw new Exception("下载失败（HTTP " + code + "）");
-                }
-                long total = conn.getContentLengthLong();
-                if (total == 0) total = -1;
-
-                MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                in = conn.getInputStream();
-                out = new FileOutputStream(part);
-                byte[] buffer = new byte[16 * 1024];
-                long received = 0;
-                long lastEmit = 0;
-                int read;
-                while ((read = in.read(buffer)) != -1) {
-                    out.write(buffer, 0, read);
-                    digest.update(buffer, 0, read);
-                    received += read;
-                    long now = System.currentTimeMillis();
-                    if (now - lastEmit >= 120 || (total > 0 && received >= total)) {
-                        lastEmit = now;
-                        int percent = total > 0 ? (int) Math.min(100, received * 100 / total) : -1;
-                        emitEvent("progress", safeVersion, received, total, percent, "");
+                Exception lastError = null;
+                for (int i = 0; i < candidates.size(); i++) {
+                    String candidate = candidates.get(i);
+                    if (i > 0) {
+                        emitEvent("progress", safeVersion, 0, -1, -1,
+                                "官网镜像下载失败，正在切换 GitHub 重试");
+                    }
+                    try {
+                        long received = downloadApkFile(candidate, part, expected, safeVersion);
+                        if (target.exists() && !target.delete()) {
+                            throw new Exception("无法覆盖旧安装包");
+                        }
+                        if (!part.renameTo(target)) {
+                            throw new Exception("无法保存安装包");
+                        }
+                        pendingApkPath = target.getAbsolutePath();
+                        pendingVersion = safeVersion;
+                        downloading = false;
+                        emitEvent("downloaded", safeVersion, received, received, 100,
+                                "下载完成，准备安装");
+                        main.post(this::tryInstallPending);
+                        return;
+                    } catch (Exception e) {
+                        lastError = e;
+                        //noinspection ResultOfMethodCallIgnored
+                        part.delete();
                     }
                 }
-                out.flush();
-                out.close();
-                out = null;
-                in.close();
-                in = null;
-
-                String actual = toHex(digest.digest());
-                if (!expected.equals(actual)) {
-                    //noinspection ResultOfMethodCallIgnored
-                    part.delete();
-                    throw new Exception("安装包校验失败，请重试");
-                }
-                if (target.exists() && !target.delete()) {
-                    throw new Exception("无法覆盖旧安装包");
-                }
-                if (!part.renameTo(target)) {
-                    throw new Exception("无法保存安装包");
-                }
-
-                pendingApkPath = target.getAbsolutePath();
-                pendingVersion = safeVersion;
-                downloading = false;
-                emitEvent("downloaded", safeVersion, received, total <= 0 ? received : total, 100, "下载完成，准备安装");
-                main.post(this::tryInstallPending);
+                throw lastError == null ? new Exception("下载更新失败，请稍后重试") : lastError;
             } catch (Exception e) {
                 downloading = false;
                 String message = e.getMessage();
                 if (e instanceof IOException) {
-                    message = "下载更新失败，请检查网络；直连 GitHub 失败时可尝试开启代理后重试";
+                    message = "下载更新失败，官网镜像和 GitHub 均不可用，请检查网络后重试";
                 } else if (message == null || message.trim().isEmpty()) {
                     message = "下载更新失败，请检查网络后重试";
                 }
                 emitError(message);
-            } finally {
-                try { if (out != null) out.close(); } catch (Exception ignored) {}
-                try { if (in != null) in.close(); } catch (Exception ignored) {}
-                if (conn != null) conn.disconnect();
             }
         });
+    }
+
+    private long downloadApkFile(String url, File part, String expected, String version)
+            throws Exception {
+        HttpURLConnection conn = null;
+        InputStream in = null;
+        FileOutputStream out = null;
+        try {
+            if (part.exists() && !part.delete()) {
+                throw new Exception("无法清理旧的下载文件");
+            }
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(url.startsWith(MIRROR_URL_PREFIX) ? 12000 : CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestProperty("Accept", "application/octet-stream");
+            conn.setRequestProperty("User-Agent", "AIFit-Android/" + version);
+
+            int code = conn.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                throw new Exception("下载失败（HTTP " + code + "）");
+            }
+            long total = conn.getContentLengthLong();
+            if (total == 0) total = -1;
+
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            in = conn.getInputStream();
+            out = new FileOutputStream(part);
+            byte[] buffer = new byte[16 * 1024];
+            long received = 0;
+            long lastEmit = 0;
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+                digest.update(buffer, 0, read);
+                received += read;
+                long now = System.currentTimeMillis();
+                if (now - lastEmit >= 120 || (total > 0 && received >= total)) {
+                    lastEmit = now;
+                    int percent = total > 0 ? (int) Math.min(100, received * 100 / total) : -1;
+                    emitEvent("progress", version, received, total, percent, "");
+                }
+            }
+            out.flush();
+            out.close();
+            out = null;
+            in.close();
+            in = null;
+
+            String actual = toHex(digest.digest());
+            if (!expected.equals(actual)) {
+                throw new Exception("安装包校验失败，请重试");
+            }
+            return received;
+        } finally {
+            try { if (out != null) out.close(); } catch (Exception ignored) {}
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static void addAllowedUrl(List<String> candidates, String url) {
+        if (url == null || url.contains("..") || !url.endsWith(".apk")) return;
+        if (!url.startsWith(MIRROR_URL_PREFIX) && !url.startsWith(UPDATE_URL_PREFIX)) return;
+        if (!candidates.contains(url)) candidates.add(url);
     }
 
     @JavascriptInterface

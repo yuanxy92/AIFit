@@ -1,5 +1,11 @@
 # 更新日志
 
+## 1.5.5 — 2026-12-24
+
+- 更新下载优先走官网 GitHub Pages 镜像 `https://aifit.xiaoyunyuan.net/downloads/`；Android 镜像失败时自动回退 GitHub Release，macOS 更新清单中的安装包地址也改为官网镜像。
+- 更新包继续执行 SHA-256 与 Tauri 签名校验；主页下载按钮改为指向官网镜像，并将 APK、DMG、更新包与清单同步镜像到 GitHub Pages，避免 GitHub Release 资产 CDN 在部分网络下下载失败。
+- 版本号升级到 `1.5.5`（Android `versionCode 56`），Service Worker 缓存升级到 `crossfit-app-v99`。
+
 ## 1.5.4 — 2026-12-24
 
 - 补齐英文界面中遗漏的 UI 文案：记录卡片字段与指标名、统计页本地速览与负荷说明、同步诊断状态、建议页空状态与操作按钮等。

@@ -46,7 +46,7 @@ AIFit 是一个**完全开源、轻量、AI 原生**的个人训练记录工具�
 
 你只需要发截图、说一句或写一段训练内容，AI 就会把它整理成结构化的训练记录、统计和教练建议，再由你确认保存。
 
-**当前版本：v1.5.4** · [查看变更](CHANGELOG.md) · [下载 Android / macOS](https://github.com/yuanxy92/AIFit/releases/latest)
+**当前版本：v1.5.5** · [查看变更](CHANGELOG.md) · [下载 Android / macOS](https://github.com/yuanxy92/AIFit/releases/latest)
 
 ## 为什么是 AIFit
 

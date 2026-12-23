@@ -3,6 +3,7 @@
   'use strict';
 
   const RELEASE_API = 'https://api.github.com/repos/yuanxy92/AIFit/releases/latest';
+  const MIRROR_BASE = 'https://aifit.xiaoyunyuan.net/downloads';
   const STORAGE_KEY = 'aifit.update.v1';
 
   function normalizeVersion(value) {
@@ -64,6 +65,12 @@
     return /^[0-9a-f]{64}$/.test(s) ? s : '';
   }
 
+  function mirrorAssetUrl(name) {
+    const clean = String(name || '').trim();
+    if (!/^AIFit-[0-9A-Za-z._-]+-(?:android\.apk|mac-arm64\.(?:dmg|app\.tar\.gz))$/.test(clean)) return '';
+    return `${MIRROR_BASE}/${clean}`;
+  }
+
   function extractAndroidUpdate(release) {
     if (!release || typeof release !== 'object') return null;
     const version = normalizeVersion(release.tag_name || release.name || '');
@@ -72,14 +79,16 @@
     const apk = assets.find((a) => /^AIFit-.*-android\.apk$/i.test(String((a && a.name) || '')))
       || assets.find((a) => /\.apk$/i.test(String((a && a.name) || '')) && /android/i.test(String((a && a.name) || '')));
     if (!apk) return null;
+    const name = String(apk.name || '');
     return {
       version,
       notes: String(release.body || '').trim(),
       date: String(release.published_at || ''),
       url: String(apk.browser_download_url || ''),
+      mirrorUrl: mirrorAssetUrl(name),
       sha256: normalizeSha256(apk.digest),
       size: Number(apk.size) || 0,
-      name: String(apk.name || ''),
+      name,
     };
   }
 
@@ -448,7 +457,9 @@
           message: '',
           progress: { percent: 0, received: 0, total: latest.size || -1 },
         });
-        root.AIFitUpdater.downloadAndInstall(latest.url, latest.sha256, latest.version);
+        const githubUrl = latest.url || '';
+        const mirrorUrl = latest.mirrorUrl || mirrorAssetUrl(latest.name || '');
+        root.AIFitUpdater.downloadAndInstall(mirrorUrl || githubUrl, githubUrl, latest.sha256, latest.version);
       } catch (err) {
         setState({ status: 'error', error: friendlyError(err), progress: null });
       }
@@ -489,6 +500,7 @@
     compareVersions,
     isNewerVersion,
     normalizeSha256,
+    mirrorAssetUrl,
     extractAndroidUpdate,
     localDateKey,
   };
@@ -506,6 +518,7 @@
       compareVersions,
       isNewerVersion,
       normalizeSha256,
+      mirrorAssetUrl,
       extractAndroidUpdate,
       localDateKey,
     };

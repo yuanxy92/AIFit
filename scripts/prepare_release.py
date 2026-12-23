@@ -6,6 +6,10 @@
 - 更新包:      AIFit-<version>-mac-arm64.app.tar.gz (+ .sig)
 - Android APK: AIFit-<version>-android.apk
 - 更新清单:    latest.json（供 Tauri updater 使用）
+- 官网镜像:    mirror/（复制到 aifit.xiaoyunyuan.net/downloads/ 后即可发布）
+
+更新包和 latest.json 优先指向官网镜像，避免 GitHub Release 资产 CDN
+（release-assets.githubusercontent.com）在部分网络下无法下载。
 """
 from __future__ import annotations
 
@@ -18,8 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO = "yuanxy92/AIFit"
-RELEASE_BASE = f"https://github.com/{REPO}/releases/download"
+MIRROR_BASE = "https://aifit.xiaoyunyuan.net/downloads"
 
 
 def sha256_file(path: Path) -> str:
@@ -91,7 +94,7 @@ def build_manifest(version: str, signature: str, updater: Path, notes: str = "",
     version = str(version).lstrip("v")
     if not signature.strip():
         raise ValueError("更新签名文件为空")
-    url = f"{RELEASE_BASE}/v{version}/{updater.name}"
+    url = f"{MIRROR_BASE}/{updater.name}"
     return {
         "version": version,
         "notes": notes.strip() or f"AIFit v{version}",
@@ -130,8 +133,22 @@ def prepare(root: Path, dist: Path, version: str, notes: str = "") -> dict:
             "\n".join(checksum_lines) + "\n",
             encoding="utf-8",
         )
+    mirror_dir = stage_mirror_dir(dist, version)
     manifest["_artifacts"] = {k: str(v) for k, v in artifacts.items()}
+    manifest["_mirror_dir"] = str(mirror_dir)
     return manifest
+
+
+def stage_mirror_dir(dist: Path, version: str) -> Path:
+    """整理可直接复制到官网 downloads/ 目录的镜像文件。"""
+    mirror = dist / "mirror"
+    mirror.mkdir(parents=True, exist_ok=True)
+    for path in sorted(dist.iterdir()):
+        if not path.is_file():
+            continue
+        if path.name == "latest.json" or path.name.startswith(f"AIFit-{version}-"):
+            shutil.copy2(path, mirror / path.name)
+    return mirror
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -151,6 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print(f"已生成 {dist / 'latest.json'}")
+    print(f"官网镜像目录：{manifest['_mirror_dir']}")
     print(f"版本：{manifest['version']}")
     for path in sorted(dist.iterdir()):
         if path.is_file() and (path.name == "latest.json" or path.name.startswith(f"AIFit-{version}-")):

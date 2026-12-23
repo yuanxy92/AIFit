@@ -38,6 +38,9 @@ test('解析 Release 中的 Android APK 与 SHA-256', () => {
   });
   assert.equal(info.version, '1.1.0');
   assert.equal(info.sha256, sha);
+  assert.equal(info.mirrorUrl, 'https://aifit.xiaoyunyuan.net/downloads/AIFit-1.1.0-android.apk');
+  assert.equal(update.mirrorAssetUrl('AIFit-1.1.0-android.apk'), 'https://aifit.xiaoyunyuan.net/downloads/AIFit-1.1.0-android.apk');
+  assert.equal(update.mirrorAssetUrl('../evil.apk'), '');
   assert.equal(info.size, 12345);
   assert.match(info.url, /AIFit-1\.1\.0-android\.apk$/);
   assert.equal(update.normalizeSha256(`SHA256:${sha.toUpperCase()}`), sha);
@@ -54,7 +57,7 @@ test('本地自然日判断可用于每日最多检查一次', () => {
 
 test('自动更新配置与平台桥接已接入', () => {
   const tauri = JSON.parse(read('src-tauri/tauri.conf.json'));
-  assert.equal(tauri.version, '1.5.4');
+  assert.equal(tauri.version, '1.5.5');
   assert.equal(tauri.app.withGlobalTauri, true);
   assert.equal(tauri.bundle.createUpdaterArtifacts, true);
   assert.ok(tauri.plugins.updater.pubkey.length > 20);
@@ -70,7 +73,9 @@ test('自动更新配置与平台桥接已接入', () => {
   assert.match(manifest, /FileProvider/);
   assert.match(manifest, /file_paths/);
   const bridge = read('android/app/src/main/java/com/yuanxy/crossfit/UpdaterBridge.java');
-  assert.match(bridge, /downloadAndInstall/);
+  assert.match(bridge, /downloadAndInstall\(String primaryUrl, String fallbackUrl/);
+  assert.match(bridge, /MIRROR_URL_PREFIX/);
+  assert.match(bridge, /addAllowedUrl/);
   assert.match(bridge, /SHA-256/);
   assert.match(bridge, /startCheckLatestRelease/);
   assert.match(bridge, /fetchReleaseViaPage/);
@@ -99,8 +104,10 @@ test('发布脚本生成 Tauri latest.json 清单', () => {
   assert.equal(manifest.version, '1.1.0');
   assert.equal(manifest.notes, '自动更新');
   assert.equal(manifest.platforms['darwin-aarch64'].signature, 'SIGNATURE-CONTENT');
-  assert.match(manifest.platforms['darwin-aarch64'].url, /releases\/download\/v1\.1\.0\/AIFit-1\.1\.0-mac-arm64\.app\.tar\.gz$/);
+  assert.equal(manifest.platforms['darwin-aarch64'].url, 'https://aifit.xiaoyunyuan.net/downloads/AIFit-1.1.0-mac-arm64.app.tar.gz');
   assert.ok(fs.existsSync(path.join(tmp, 'AIFit-1.1.0-SHA256SUMS.txt')));
+  assert.ok(fs.existsSync(path.join(tmp, 'mirror', 'latest.json')));
+  assert.ok(fs.existsSync(path.join(tmp, 'mirror', 'AIFit-1.1.0-mac-arm64.app.tar.gz')));
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
