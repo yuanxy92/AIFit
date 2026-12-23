@@ -270,9 +270,11 @@ JSON 结构：
     if (!text && !images.length) throw new Error('请先填写训练描述或选择截图');
 
     const now = input && input.now ? new Date(input.now) : new Date();
-    const todayDate = Number.isNaN(now.getTime()) ? new Date() : now;
-    const today = localDateISO(todayDate);
-    const yesterdayDate = new Date(todayDate);
+    const dayAnchor = Number.isNaN(now.getTime()) ? new Date() : new Date(now.getTime());
+    // 与训练记录一致：每天 04:00 才切换到新的一天。
+    dayAnchor.setHours(dayAnchor.getHours() - 4);
+    const today = localDateISO(dayAnchor);
+    const yesterdayDate = new Date(dayAnchor.getTime());
     yesterdayDate.setDate(yesterdayDate.getDate() - 1);
     const yesterday = localDateISO(yesterdayDate);
     const selectedDate = /^\d{4}-\d{2}-\d{2}$/.test(input && input.selectedDate)

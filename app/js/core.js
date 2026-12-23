@@ -24,11 +24,18 @@
     d.setDate(d.getDate() - wd);
     return toISO(d);
   };
-  const todayISO = () => toISO(new Date());
+  // 训练日以每天 04:00 为切换点：凌晨 0–4 点的记录仍归到前一天。
+  const DAY_START_HOUR = 4;
+  const localDayISO = (value) => {
+    const d = value instanceof Date ? new Date(value.getTime()) : new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    d.setHours(d.getHours() - DAY_START_HOUR);
+    return toISO(d);
+  };
+  const todayISO = () => localDayISO(new Date());
   CF.toLocalDateISO = (value) => {
     if (!value) return '';
-    const d = value instanceof Date ? value : new Date(value);
-    return Number.isNaN(d.getTime()) ? '' : toISO(d);
+    return localDayISO(value);
   };
   const round = (v, n = 1) => {
     const p = Math.pow(10, n);
@@ -74,6 +81,7 @@
   Object.assign(CF, {
     toISO, parseISO, addDays, diffDays, weekStart, todayISO, round, fmtNum,
     fmtDur, fmtDurCn, fmtPace, fmtTonnage, weekdayCn, pad,
+    DAY_START_HOUR, localDayISO,
   });
 
   // ---------- 动作库 ----------

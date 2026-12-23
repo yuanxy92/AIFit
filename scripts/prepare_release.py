@@ -58,11 +58,14 @@ def collect_artifacts(root: Path, dist: Path, version: str) -> dict[str, Path]:
         (target_dmg / f"AIFit_{version}_aarch64.dmg", dist / f"AIFit-{version}-mac-arm64.dmg", "dmg"),
         (android_out / "app-release.apk", dist / f"AIFit-{version}-android.apk", "apk"),
     ]
-    for src, dst, key in mac_map:
-        if copy_if_present(src, dst):
-            out[key] = dst
-        elif dst.is_file():
-            out[key] = dst
+    # 只有整理当前 package.json 对应版本时，才从 workspace 构建目录取新产物；
+    # 否则（例如测试旧版本清单）避免把其他版本的签名/安装包混进来。
+    if version == read_version(root):
+        for src, dst, key in mac_map:
+            if copy_if_present(src, dst):
+                out[key] = dst
+            elif dst.is_file():
+                out[key] = dst
 
     # 如果本次只构建了旧命名的 DMG，也把它整理成版本化文件名
     if "dmg" not in out:

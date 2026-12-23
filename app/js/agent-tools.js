@@ -59,12 +59,114 @@
     return tokens.every((token) => haystack.includes(token));
   }
 
-  function createTools(source) {
+  function createTools(source, options = {}) {
     const getEntries = typeof source === 'function' ? source : () => (Array.isArray(source) ? source : []);
     if (!H || !H.defineTool) throw new Error('nanoharness 运行时尚未加载');
     const entries = () => (Array.isArray(getEntries()) ? getEntries() : []);
+    const getProfile = typeof options.getProfile === 'function' ? options.getProfile : () => '';
+    const propose = typeof options.propose === 'function' ? options.propose : null;
 
-    return [
+    function pendingProposal(input) {
+      if (!propose) throw new Error('当前为只读模式，不能生成修改提案');
+      const action = propose(input);
+      return {
+        status: 'pending_confirmation',
+        action_id: action.id,
+        preview: input.preview,
+        message: '已生成变更预览，尚未写入。请向用户说明要修改的内容，并提醒点击确认后才会保存；不要声称已经保存成功。',
+      };
+    }
+
+    function cleanNumber(value, min = 0, max = 100000) {
+      if (value == null || value === '') return null;
+      const n = Number(value);
+      if (!Number.isFinite(n) || n < min || n > max) return null;
+      return n;
+    }
+
+    function cleanStrength(list) {
+      if (!Array.isArray(list)) return [];
+      return list.map((s) => {
+        const exercise = String(s?.exercise || '').trim().slice(0, 40);
+        if (!exercise) return null;
+        const items = (Array.isArray(s.items) ? s.items : []).map((it) => ({
+          weight: cleanNumber(it?.weight, 0, 2000) || 0,
+          reps: clampInt(it?.reps, 0, 1000, 0),
+          sets: clampInt(it?.sets, 0, 100, 0),
+          note: String(it?.note || '').trim().slice(0, 120),
+        })).filter((it) => it.weight > 0 || it.reps > 0 || it.sets > 0 || it.note);
+        if (!items.length) return null;
+        return {
+          exercise,
+          group: (CF.detectExercise(exercise) || {}).g || '其他',
+          items,
+          note: String(s.note || '').trim().slice(0, 200),
+        };
+      }).filter(Boolean);
+    }
+
+    function cleanCardio(list) {
+      if (!Array.isArray(list)) return [];
+      return list.map((c) => {
+        const kind = String(c?.kind || '').trim().slice(0, 30);
+        if (!kind) return null;
+        return CF.normalizeCardio({
+          ...c,
+          kind,
+          note: String(c.note || '').trim().slice(0, 200),
+        });
+      }).filter(Boolean);
+    }
+
+    function setLine(it, exercise) {
+      try {
+        return CF.formatSetBrief(it, exercise);
+      } catch (_) {
+        return `${it.weight || 0}kg×${it.reps || 0}×${it.sets || 0}`;
+      }
+    }
+
+    function workoutPreview(date, payload, existing) {
+      const lines = [`日期：${date}${existing ? '（会合并到已有记录）' : '（会新建记录）'}`];
+      if (payload.mode === 'replace') lines.push('模式：覆盖当天的力量/有氧/身体/备注');
+      payload.strength.forEach((s) => {
+        lines.push(`力量 · ${s.exercise}：${s.items.map((it) => setLine(it, s.exercise)).join('、')}`);
+      });
+      payload.cardio.forEach((c) => {
+        const parts = [c.distanceKm ? `${c.distanceKm} km` : '', c.sec ? `${Math.round(c.sec / 60)} 分钟` : '', c.hrAvg ? `均心率 ${c.hrAvg}` : ''].filter(Boolean);
+        lines.push(`有氧 · ${c.kind}${parts.length ? `：${parts.join(' / ')}` : ''}`);
+      });
+      const bodyParts = [];
+      if (payload.body.weight != null) bodyParts.push(`体重 ${payload.body.weight} kg`);
+      if (payload.body.bodyfat != null) bodyParts.push(`体脂 ${payload.body.bodyfat}%`);
+      if (bodyParts.length) lines.push(`身体：${bodyParts.join('，')}`);
+      if (payload.notes.length) lines.push(`备注：${payload.notes.join('；')}`);
+      if (payload.rawText) lines.push(`原文：${payload.rawText}`);
+      return lines;
+    }
+
+    function cleanPayload(input = {}) {
+      const date = isoDate(input.date, '');
+      if (!date) throw new Error('date 必须是 YYYY-MM-DD');
+      const strength = cleanStrength(input.strength);
+      const cardio = cleanCardio(input.cardio);
+      const body = {};
+      const weight = cleanNumber(input.body?.weight, 20, 400);
+      const bodyfat = cleanNumber(input.body?.bodyfat, 2, 70);
+      if (weight != null) body.weight = weight;
+      if (bodyfat != null) body.bodyfat = bodyfat;
+      const notes = Array.isArray(input.notes)
+        ? input.notes.map((n) => String(n || '').trim().slice(0, 500)).filter(Boolean).slice(0, 12)
+        : [];
+      const rawText = String(input.rawText || '').trim().slice(0, 1000);
+      const mode = input.mode === 'replace' ? 'replace' : 'merge';
+      if (!strength.length && !cardio.length && !Object.keys(body).length && !notes.length && !rawText) {
+        throw new Error('没有可写入的训练内容');
+      }
+      return { date, mode, strength, cardio, body, notes, rawText };
+    }
+
+    const readTools = [
       H.defineTool({
         name: 'get_training_summary',
         description: '获取指定日期区间的训练概览：次数、力量容量、有氧量、心率、PR 和体重。适合回答趋势、周计划执行、训练量对比问题。默认返回最近 30 天。',
@@ -256,6 +358,217 @@
         },
       }),
     ];
+
+    const writeTools = [
+      H.defineTool({
+        name: 'propose_workout_update',
+        description: '生成一条训练记录的新增或修改提案（不会直接写入，需用户在界面确认）。当用户明确要求记录、补充、修改某天的训练/跑步/体重备注时使用。调用前先用 get_workout 查看当天已有记录，避免重复；不确定日期先问用户。',
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['date'],
+          properties: {
+            date: { type: 'string', description: '日期 YYYY-MM-DD' },
+            mode: { type: 'string', enum: ['merge', 'replace'], description: 'merge 合并追加到当天（默认）；replace 覆盖当天的力量/有氧/身体/备注字段' },
+            reason: { type: 'string', description: '一句话说明这次修改的内容，显示在确认卡片上' },
+            strength: {
+              type: 'array',
+              description: '力量动作列表',
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['exercise'],
+                properties: {
+                  exercise: { type: 'string' },
+                  note: { type: 'string' },
+                  items: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      additionalProperties: false,
+                      properties: {
+                        weight: { type: 'number' },
+                        reps: { type: 'integer' },
+                        sets: { type: 'integer' },
+                        note: { type: 'string' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            cardio: {
+              type: 'array',
+              description: '有氧记录列表',
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['kind'],
+                properties: {
+                  kind: { type: 'string', description: '如 户外跑、跑步机、骑行' },
+                  distanceKm: { type: 'number' },
+                  sec: { type: 'integer', description: '时长（秒）' },
+                  hrAvg: { type: 'number' },
+                  hrMax: { type: 'number' },
+                  paceSec: { type: 'number', description: '平均配速（秒/公里）' },
+                  cadenceSpm: { type: 'number' },
+                  elevationGainM: { type: 'number' },
+                  kcal: { type: 'number' },
+                  note: { type: 'string' },
+                },
+              },
+            },
+            body: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                weight: { type: 'number', description: '体重 kg' },
+                bodyfat: { type: 'number', description: '体脂率 %' },
+              },
+            },
+            notes: { type: 'array', items: { type: 'string' }, description: '要追加的备注' },
+            rawText: { type: 'string', description: '用户原话（可选）' },
+          },
+        },
+        run(input = {}) {
+          const payload = cleanPayload(input);
+          const existing = entries().find((e) => e.date === payload.date);
+          const title = existing ? `更新 ${payload.date} 的训练记录` : `新增 ${payload.date} 的训练记录`;
+          return pendingProposal({
+            type: 'workout_update',
+            title,
+            summary: String(input.reason || '').trim() || '按对话内容更新训练记录',
+            preview: workoutPreview(payload.date, payload, existing),
+            payload,
+          });
+        },
+      }),
+
+      H.defineTool({
+        name: 'propose_workout_note',
+        description: '给某天已有训练记录追加或替换备注，生成待确认提案（不会直接写入）。仅当用户明确要求补充/修改备注时使用。',
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['date', 'note'],
+          properties: {
+            date: { type: 'string', description: '日期 YYYY-MM-DD' },
+            note: { type: 'string', description: '备注内容' },
+            mode: { type: 'string', enum: ['append', 'replace'], description: 'append 追加（默认）；replace 替换当天全部备注' },
+          },
+        },
+        run(input = {}) {
+          const date = isoDate(input.date, '');
+          const note = String(input.note || '').trim().slice(0, 500);
+          if (!date) return { error: 'date 必须是 YYYY-MM-DD' };
+          if (!note) return { error: 'note 不能为空' };
+          const existing = entries().find((e) => e.date === date);
+          if (!existing) return { error: `${date} 还没有训练记录，请先用 propose_workout_update 创建记录` };
+          const mode = input.mode === 'replace' ? 'replace' : 'append';
+          const before = (existing.notes || []).filter((n) => !/^\[.*\]\((?:images|data)\//.test(String(n || '')));
+          const preview = mode === 'replace'
+            ? [`日期：${date}：替换原有 ${before.length} 条备注`, `新备注：${note}`]
+            : [`日期：${date}：追加备注`, `备注：${note}`];
+          return pendingProposal({
+            type: 'workout_note',
+            title: `${date} ${mode === 'replace' ? '替换备注' : '追加备注'}`,
+            summary: note.length > 60 ? `${note.slice(0, 60)}…` : note,
+            preview,
+            payload: { date, note, mode },
+          });
+        },
+      }),
+
+      H.defineTool({
+        name: 'propose_body_metrics',
+        description: '记录或更新某天的体重/体脂，生成待确认提案（不会直接写入）。仅当用户明确要求记录身体数据时使用。',
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            date: { type: 'string', description: '日期 YYYY-MM-DD，不传为今天' },
+            weight: { type: 'number', description: '体重 kg' },
+            bodyfat: { type: 'number', description: '体脂率 %' },
+          },
+        },
+        run(input = {}) {
+          const date = isoDate(input.date, CF.todayISO());
+          const weight = cleanNumber(input.weight, 20, 400);
+          const bodyfat = cleanNumber(input.bodyfat, 2, 70);
+          if (weight == null && bodyfat == null) return { error: '至少提供 weight 或 bodyfat' };
+          const existing = entries().find((e) => e.date === date);
+          const old = existing?.body || {};
+          const preview = [`日期：${date}${existing ? '（合并到已有记录）' : '（会新建记录）'}`];
+          if (weight != null) preview.push(`体重：${old.weight != null ? `${old.weight} kg → ` : ''}${weight} kg`);
+          if (bodyfat != null) preview.push(`体脂：${old.bodyfat != null ? `${old.bodyfat}% → ` : ''}${bodyfat}%`);
+          return pendingProposal({
+            type: 'body_metrics',
+            title: `${date} 身体数据`,
+            summary: [weight != null ? `体重 ${weight} kg` : '', bodyfat != null ? `体脂 ${bodyfat}%` : ''].filter(Boolean).join(' · '),
+            preview,
+            payload: { date, body: { ...(weight != null ? { weight } : {}), ...(bodyfat != null ? { bodyfat } : {}) } },
+          });
+        },
+      }),
+
+      H.defineTool({
+        name: 'propose_advice',
+        description: '把一段训练建议/计划保存为今天的 AI 建议（练后分析），生成待确认提案。仅当用户明确要求保存为今日建议时使用。',
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['text'],
+          properties: {
+            text: { type: 'string', description: '完整的建议正文，可使用简短 Markdown' },
+            reason: { type: 'string', description: '一句话说明来源' },
+          },
+        },
+        run(input = {}) {
+          const text = String(input.text || '').trim().slice(0, 6000);
+          if (!text) return { error: 'text 不能为空' };
+          const preview = [text.length > 240 ? `${text.slice(0, 240)}…` : text];
+          return pendingProposal({
+            type: 'advice',
+            title: '保存为今日 AI 建议',
+            summary: String(input.reason || '').trim() || '替换建议页的练后分析',
+            preview,
+            payload: { text },
+          });
+        },
+      }),
+
+      H.defineTool({
+        name: 'propose_coach_memory',
+        description: '更新教练长期备忘（轻量记忆，如伤病、长期目标、时间限制、偏好），生成待确认提案。只有用户明确说“记住/以后记住/更新我的教练备忘”等长期偏好时才使用。',
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['text'],
+          properties: {
+            text: { type: 'string', description: '要记住的长期信息，简短明确' },
+            mode: { type: 'string', enum: ['append', 'replace'], description: 'append 追加一条（默认）；replace 整体替换' },
+          },
+        },
+        run(input = {}) {
+          const text = String(input.text || '').trim().slice(0, 600);
+          if (!text) return { error: 'text 不能为空' };
+          const before = String(getProfile() || '').trim();
+          const mode = input.mode === 'replace' ? 'replace' : 'append';
+          const preview = mode === 'replace'
+            ? [`替换原有教练备忘：${before || '（空）'}`, `新备忘：${text}`]
+            : [...(before ? [`现有备忘：${before}`] : []), `追加：${text}`];
+          return pendingProposal({
+            type: 'coach_memory',
+            title: mode === 'replace' ? '更新教练长期备忘' : '追加教练长期备忘',
+            summary: text.length > 60 ? `${text.slice(0, 60)}…` : text,
+            preview,
+            payload: { text, mode },
+          });
+        },
+      }),
+    ];
+
+    return options.readOnly ? readTools : readTools.concat(writeTools);
   }
 
   global.CFAgentTools = { createTools, compactWorkout };

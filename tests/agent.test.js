@@ -92,23 +92,34 @@ test('Agent 会发起工具调用、回传结果并生成最终回答', async ()
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
     const events = [];
+    const cards = [];
     const result = await Agent.runCoach({
       cfg: { base: `http://127.0.0.1:${server.address().port}`, model: 'mock', apiKey: 'test' },
       system: '你是教练',
       messages: [{ role: 'user', content: '我最近硬拉怎么样' }],
       getEntries: () => sampleEntries,
+      getProfile: () => '扁平足，每周三不能练',
       onToolEvent: (ev) => events.push(ev),
+      onToolCard: (ev) => cards.push(ev),
     });
     assert.equal(bodies.length, 2);
     assert.deepEqual(bodies[0].tools.map((t) => t.function.name).sort(), [
       'get_body_metrics', 'get_exercise_history', 'get_training_summary', 'get_workout', 'search_workouts',
-    ]);
+      'propose_advice', 'propose_body_metrics', 'propose_coach_memory', 'propose_workout_note', 'propose_workout_update',
+    ].sort());
+    assert.ok(bodies[0].messages[0].content.includes('<coach_memory>'));
+    assert.ok(bodies[0].messages[0].content.includes('扁平足，每周三不能练'));
     const toolMessage = bodies[1].messages.find((m) => m.role === 'tool');
     assert.ok(toolMessage.content.includes('<training_tool_data>'));
     assert.ok(toolMessage.content.includes('142kg×3×5'));
     assert.equal(result.finalText, '最近一次硬拉是 2026-12-21，142kg×3×5。');
     assert.equal(result.trace.length, 1);
     assert.equal(result.trace[0].status, 'done');
+    assert.equal(result.cards.length, 1);
+    assert.equal(result.cards[0].type, 'exercise_trend');
+    assert.equal(result.cards[0].title, '硬拉历史');
+    assert.equal(Math.round(result.cards[0].series[0].value * 10) / 10, 156.2);
+    assert.equal(cards.length, 1);
     assert.ok(events.some((e) => e.type === 'tool_call'));
     assert.ok(events.some((e) => e.type === 'tool_result' && !e.error));
   } finally {
@@ -147,6 +158,139 @@ test('Agent 兼容 AIFit 本地代理包装与 DeepSeek 工具参数', async () 
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('只读任务不会暴露写入工具，适合建议、处方和首页摘要', async () => {
+  let requestBody = null;
+  const server = http.createServer(async (req, res) => {
+    requestBody = JSON.parse(await readBody(req));
+    sse(res, [
+      { choices: [{ delta: { content: '今天建议轻松跑 30 分钟。' }, finish_reason: null }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ]);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const result = await Agent.runReadTask({
+      cfg: { base: `http://127.0.0.1:${server.address().port}`, model: 'mock', apiKey: 'test' },
+      system: '你是教练',
+      messages: [{ role: 'user', content: '明天练什么' }],
+      getEntries: () => sampleEntries,
+    });
+    assert.deepEqual(requestBody.tools.map((t) => t.function.name).sort(), [
+      'get_body_metrics', 'get_exercise_history', 'get_training_summary', 'get_workout', 'search_workouts',
+    ]);
+    assert.equal(result.finalText, '今天建议轻松跑 30 分钟。');
+    assert.equal(result.proposals.length, 0);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('写入工具只生成待确认提案，不会直接修改记录', async () => {
+  const args = JSON.stringify({
+    date: '2026-12-23',
+    reason: '记录今天硬拉',
+    strength: [{ exercise: '硬拉', items: [{ weight: 140, reps: 5, sets: 3 }] }],
+  });
+  const server = http.createServer(async (req, res) => {
+    const body = JSON.parse(await readBody(req));
+    const hasToolResult = body.messages.some((m) => m.role === 'tool');
+    if (!hasToolResult) {
+      sse(res, [
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_w1', type: 'function', function: { name: 'propose_workout_update', arguments: args } }] }, finish_reason: null }] },
+        { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+      ]);
+    } else {
+      sse(res, [
+        { choices: [{ delta: { content: '已准备好 2026-12-23 的硬拉记录，确认后保存。' }, finish_reason: null }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] },
+      ]);
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const proposals = [];
+    const entries = sampleEntries.map((e) => JSON.parse(JSON.stringify(e)));
+    const result = await Agent.runCoach({
+      cfg: { base: `http://127.0.0.1:${server.address().port}`, model: 'mock', apiKey: 'test' },
+      system: '你是教练',
+      messages: [{ role: 'user', content: '把今天硬拉 140kg 5 次 3 组记上' }],
+      getEntries: () => entries,
+      onProposal: (ev) => proposals.push(ev),
+    });
+    assert.equal(proposals.length, 1);
+    assert.equal(proposals[0].item.type, 'workout_update');
+    assert.equal(proposals[0].item.status, 'pending');
+    assert.equal(result.proposals.length, 1);
+    assert.equal(result.proposals[0].payload.date, '2026-12-23');
+    assert.ok(result.proposals[0].preview.some((line) => line.includes('硬拉')));
+    assert.equal(entries.some((e) => e.date === '2026-12-23'), false);
+    assert.equal(result.finalText, '已准备好 2026-12-23 的硬拉记录，确认后保存。');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('写入提案覆盖训练记录、备注、身体数据、建议与教练备忘', async () => {
+  const actions = [];
+  const entries = sampleEntries.map((e) => JSON.parse(JSON.stringify(e)));
+  const tools = global.CFAgentTools.createTools(() => entries, {
+    getProfile: () => '每周三不能练',
+    propose: (action) => {
+      const item = { id: `a${actions.length + 1}`, status: 'pending', ...action };
+      actions.push(item);
+      return item;
+    },
+  });
+
+  const update = await tools.find((t) => t.name === 'propose_workout_update').run({
+    date: '2026-12-21',
+    strength: [{ exercise: '硬拉', items: [{ weight: 142, reps: 3, sets: 5 }] }],
+    cardio: [{ kind: '户外跑', distanceKm: 5, sec: 1800 }],
+    body: { weight: 76.8 },
+    notes: ['追加备注'],
+  }, {});
+  assert.equal(update.status, 'pending_confirmation');
+  assert.equal(actions[0].type, 'workout_update');
+  assert.equal(actions[0].payload.strength[0].items[0].weight, 142);
+  assert.equal(actions[0].payload.cardio[0].distanceKm, 5);
+  assert.ok(actions[0].preview.some((line) => line.includes('硬拉')));
+  assert.equal(entries.find((e) => e.date === '2026-12-21').strength[0].items.length, 1);
+  assert.equal(entries.find((e) => e.date === '2026-12-21').cardio[0].distanceKm, 10);
+
+  const missingNote = await tools.find((t) => t.name === 'propose_workout_note').run({ date: '2026-12-22', note: '补记' }, {});
+  assert.match(missingNote.error, /还没有训练记录/);
+  const note = await tools.find((t) => t.name === 'propose_workout_note').run({ date: '2026-12-21', note: '补记备注', mode: 'replace' }, {});
+  assert.equal(note.status, 'pending_confirmation');
+  assert.equal(actions.at(-1).type, 'workout_note');
+  assert.equal(actions.at(-1).payload.mode, 'replace');
+  assert.ok(actions.at(-1).preview.some((line) => line.includes('替换原有 1 条备注')));
+
+  const body = await tools.find((t) => t.name === 'propose_body_metrics').run({ date: '2026-12-22', weight: 76.6, bodyfat: 23.8 }, {});
+  assert.equal(body.status, 'pending_confirmation');
+  assert.equal(actions.at(-1).type, 'body_metrics');
+  assert.equal(actions.at(-1).payload.body.weight, 76.6);
+  assert.ok(actions.at(-1).preview.some((line) => line.includes('体重：76.6 kg')));
+
+  const emptyBody = await tools.find((t) => t.name === 'propose_body_metrics').run({ date: '2026-12-22' }, {});
+  assert.match(emptyBody.error, /至少提供/);
+
+  const advice = await tools.find((t) => t.name === 'propose_advice').run({ text: '## 今日判断\n轻松跑 30 分钟', reason: '对话生成' }, {});
+  assert.equal(advice.status, 'pending_confirmation');
+  assert.equal(actions.at(-1).type, 'advice');
+  assert.match(actions.at(-1).payload.text, /轻松跑/);
+
+  const memory = await tools.find((t) => t.name === 'propose_coach_memory').run({ text: '每周三不能练，备战半马', mode: 'append' }, {});
+  assert.equal(memory.status, 'pending_confirmation');
+  assert.equal(actions.at(-1).type, 'coach_memory');
+  assert.ok(actions.at(-1).preview.some((line) => line.includes('每周三不能练')));
+  assert.ok(actions.at(-1).preview.some((line) => line.includes('追加：每周三不能练，备战半马')));
+
+  const readOnlyTools = global.CFAgentTools.createTools(() => entries, { readOnly: true });
+  assert.deepEqual(readOnlyTools.map((t) => t.name).sort(), [
+    'get_body_metrics', 'get_exercise_history', 'get_training_summary', 'get_workout', 'search_workouts',
+  ]);
 });
 
 test('工具调用不兼容错误可回退，鉴权错误不回退', () => {

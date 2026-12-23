@@ -52,6 +52,9 @@ test('每套浅色主题都有完整的亮色变量覆盖', () => {
   assert.match(css, /\.theme-grid/);
   assert.match(css, /\.theme-card\.active/);
   assert.match(css, /#basePaletteControls\[hidden\]/);
+  // 窄窗口也使用换行网格，避免桌面端看不到右侧主题
+  assert.match(css, /\.theme-grid \{ grid-template-columns: repeat\(auto-fill, minmax\(108px, 1fr\)\); gap: 8px; \}/);
+  assert.doesNotMatch(css, /\.theme-grid \{[^}]*overflow-x: auto/);
 });
 
 test('首屏脚本会读取并校验深浅主题，避免刷新时闪烁', () => {

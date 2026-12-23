@@ -38,6 +38,7 @@
     accent: 'orange',
     weeklyGoal: 4,
     goalText: '',
+    coachMemory: '',
     prescriptionMinutes: 45,
     targetWeight: '',
     raceDate: '',
@@ -82,6 +83,9 @@
     advice: null,
     adviceBusy: false,
     adviceRequestId: 0,
+    heroInsight: null,
+    heroInsightBusy: false,
+    heroInsightRequestId: 0,
     prescription: null,
     prescriptionBusy: false,
     prescriptionRequestId: 0,
@@ -128,6 +132,9 @@
         state.advice = data.advice && typeof data.advice === 'object'
           ? { ...data.advice, loading: false, error: '' }
           : null;
+        state.heroInsight = data.heroInsight && typeof data.heroInsight === 'object' && data.heroInsight.text
+          ? { date: data.heroInsight.date || '', text: String(data.heroInsight.text), updatedAt: data.heroInsight.updatedAt || '' }
+          : null;
         state.prescription = data.prescription && typeof data.prescription === 'object'
           ? { ...data.prescription, loading: false, error: '' }
           : null;
@@ -159,6 +166,7 @@
         appliedFixes: state.appliedFixes,
         trash: state.trash,
         advice: state.advice ? { ...state.advice, loading: false, error: '' } : null,
+        heroInsight: state.heroInsight && state.heroInsight.text ? state.heroInsight : null,
         prescription: state.prescription ? { ...state.prescription, loading: false, error: '' } : null,
         daySha: state.daySha,
         dayHash: state.dayHash,
@@ -649,12 +657,112 @@
       { label: '近 7 天有氧', value: `${Math.round(last7.cardioSec / 60)}`, unit: '分钟', sub: `${CF.round(last7.cardioKm, 1)} km` },
       { label: streak.current ? '连续训练' : '连续休息', value: `${streak.current || streak.restDays}`, unit: '天', sub: streak.current ? '注意安排休息' : '回归先做适应课' },
     ];
-    $('#heroCards').innerHTML = cards.map((c) => `
+    $('#heroCards').innerHTML = heroInsightCardHTML() + cards.map((c) => `
       <div class="hero-card">
         <div class="hero-label">${c.label}</div>
         <div class="hero-value">${c.value}<span class="unit">${c.unit}</span></div>
         <div class="hero-sub">${c.sub}</div>
       </div>`).join('');
+  }
+
+  function heroInsightCardHTML() {
+    const today = CF.todayISO();
+    const cached = state.heroInsight && state.heroInsight.date === today && state.heroInsight.text ? state.heroInsight : null;
+    const cfg = aiCfg();
+    const configured = !!(cfg.apiKey && cfg.model);
+    let body = '';
+    let actions = '';
+    let meta = '';
+    if (state.heroInsightBusy) {
+      body = '正在结合最近训练生成今日重点…';
+      actions = '<button class="btn ghost small" type="button" disabled>生成中</button>';
+    } else if (cached) {
+      body = esc(cached.text);
+      actions = '<button class="btn ghost small" type="button" data-hero-act="refresh">刷新</button>';
+      if (cached.updatedAt) meta = new Date(cached.updatedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+    } else if (!configured) {
+      body = '配置 AI 模型后，会结合当天训练生成一句今日重点。';
+      actions = '<button class="btn ghost small" type="button" data-hero-act="settings">去配置</button>';
+    } else {
+      body = '今天还没生成今日重点，点击按钮结合最近 7 天训练生成一条。';
+      actions = '<button class="btn ghost small" type="button" data-hero-act="refresh">生成今日重点</button>';
+    }
+    return `<div class="hero-ai-card${state.heroInsightBusy ? ' busy' : ''}">
+      <div class="hero-ai-head">
+        <span class="hero-ai-badge">AI 今日重点</span>
+        <span class="hero-ai-meta">${meta}</span>
+      </div>
+      <div class="hero-ai-text">${esc(body)}</div>
+      <div class="hero-ai-actions">${actions}</div>
+    </div>`;
+  }
+
+  function heroInsightSystemPrompt() {
+    return `你是一个克制、专业的训练教练。根据给定的本地训练数据和用户目标，输出一条今天的训练重点。
+要求：
+1. 只写 1 句话，不超过 60 个汉字，必须引用输入中的真实数据或明确事实，不要编造。
+2. 优先指出今天最值得做的一件事（练什么、练多久或休息/恢复），可带一个关键理由。
+3. 不要使用标题、列表、表情符号、Markdown 或“作为 AI”等措辞。
+4. 如果数据不足以判断，就给出最稳妥的通用建议并说明依据来自最近记录。`;
+  }
+
+  let heroInsightAutoTried = '';
+  function maybeAutoHeroInsight() {
+    const today = CF.todayISO();
+    if (state.heroInsightBusy) return;
+    if (state.heroInsight && state.heroInsight.date === today && state.heroInsight.text) return;
+    if (heroInsightAutoTried === today) return;
+    const cfg = aiCfg();
+    if (!cfg.apiKey || !cfg.model) return;
+    heroInsightAutoTried = today;
+    void generateHeroInsight({});
+  }
+
+  async function generateHeroInsight(options = {}) {
+    const cfg = aiCfg();
+    if (!cfg.apiKey || !cfg.model) {
+      if (options.manual) {
+        toast('请先配置 AI 模型');
+        switchTab('settings');
+      }
+      return;
+    }
+    if (state.heroInsightBusy && !options.force) return;
+    const today = CF.todayISO();
+    const requestId = ++state.heroInsightRequestId;
+    state.heroInsightBusy = true;
+    if (state.tab === 'log') renderHero();
+    try {
+      const last7 = CF.statsBrief(CF.rangeStats(state.entries, CF.addDays(today, -6), today), null, { from: CF.addDays(today, -6), to: today });
+      const context = {
+        当前日期: today,
+        用户目标: state.settings.goalText || '',
+        教练长期备忘: state.settings.coachMemory || '',
+        最近7天统计: last7,
+        今日记录: state.entries.filter((e) => !e.deletedAt && e.date === today).map((e) => CF.trainingEntryBrief(e)),
+      };
+      const result = await runWithAgentOrChat(cfg, {
+        system: heroInsightSystemPrompt(),
+        prompt: `请根据以下本地训练数据生成今天的“今日重点”：\n${JSON.stringify(context)}`,
+        maxTokens: 260,
+        effort: 'fast',
+        maxTurns: 2,
+        readOnly: true,
+      });
+      if (requestId !== state.heroInsightRequestId) return;
+      const text = String(result.text || '').trim().replace(/^#+\s*/gm, '').replace(/\s+/g, ' ').slice(0, 160);
+      if (!text) throw new Error('AI 未返回内容');
+      state.heroInsight = { date: today, text, updatedAt: new Date().toISOString() };
+      save();
+    } catch (e) {
+      if (requestId !== state.heroInsightRequestId) return;
+      if (options.manual) toast(`生成今日重点失败：${e?.message || e}`);
+    } finally {
+      if (requestId === state.heroInsightRequestId) {
+        state.heroInsightBusy = false;
+        if (state.tab === 'log') renderHero();
+      }
+    }
   }
 
   function summaryChips(e) {
@@ -2132,10 +2240,21 @@
     save();
   }
 
+  function syncGoalInputs() {
+    const goal = $('#goalInput');
+    if (goal) state.settings.goalText = goal.value.trim().slice(0, 500);
+    const memory = $('#coachMemoryInput');
+    if (memory) state.settings.coachMemory = memory.value.trim().slice(0, 800);
+  }
+
   function renderInsights() {
     const goalInput = $('#goalInput');
     if (goalInput && document.activeElement !== goalInput) {
       goalInput.value = state.settings.goalText || '';
+    }
+    const memoryInput = $('#coachMemoryInput');
+    if (memoryInput && document.activeElement !== memoryInput) {
+      memoryInput.value = state.settings.coachMemory || '';
     }
     if (!$('#view-insights')) return;
 
@@ -2297,6 +2416,7 @@
     return {
       当前日期: to,
       用户目标: state.settings.goalText || '未设置明确目标；请给出保守、可执行的通用安排，并提示如何补充目标。',
+      教练长期备忘: state.settings.coachMemory || '',
       近90天汇总: CF.statsBrief(agg90, null, { from: from90, to }),
       近期训练指标: report.metrics,
       最近记录: recent,
@@ -2343,6 +2463,48 @@
 4. 出现明显负荷骤增、长期停训后恢复、体重快速下降等信号时，优先提示恢复和降量。
 5. 不提供医疗诊断；疼痛、眩晕、胸闷等情况建议停止训练并咨询专业人士。
 6. 使用简短中文 Markdown，固定结构：## 今日判断、## 未来 7 天、## 目标推进、## 注意。总长度控制在 500 字以内。`;
+  }
+
+  async function runWithAgentOrChat(cfg, options = {}) {
+    const {
+      system, prompt, maxTokens = 1800, effort = 'fast', maxTurns = 3,
+      readOnly = true, onDelta, signal, onToolEvent, onUsage, getEntries,
+    } = options;
+    const messages = [{ role: 'user', content: prompt }];
+    const hasAgent = typeof CFAgent !== 'undefined' && CFAgent.isAvailable(cfg);
+    if (hasAgent) {
+      try {
+        const result = await CFAgent.runTask({
+          cfg,
+          system,
+          messages,
+          effort,
+          maxTurns,
+          readOnly,
+          signal,
+          getEntries: getEntries || (() => state.entries),
+          getProfile: () => state.settings.coachMemory || '',
+          onDelta,
+          onToolEvent,
+          onUsage,
+        });
+        const text = String(result.finalText || '').trim();
+        if (!text) throw new Error('AI 未返回内容');
+        return { text, usedAgent: true, trace: result.trace || [], cards: result.cards || [], proposals: result.proposals || [], usage: result.usage || null };
+      } catch (e) {
+        const canFallback = e?.name !== 'AbortError' && CFAgent.shouldFallback(e);
+        if (!canFallback) throw e;
+      }
+    }
+    const text = await AI.chatStream(cfg, {
+      system,
+      messages,
+      maxTokens,
+      effort,
+      onDelta,
+      signal,
+    });
+    return { text: String(text || '').trim(), usedAgent: false, trace: [], cards: [], proposals: [] };
   }
 
   async function refreshAdvice(options = {}) {
@@ -2392,16 +2554,19 @@
     if (state.tab === 'insights') renderInsights();
 
     try {
-      const text = await AI.chatStream(cfg, {
+      const result = await runWithAgentOrChat(cfg, {
         system: adviceSystemPrompt(),
-        messages: [{ role: 'user', content: advicePrompt(report, options) }],
+        prompt: advicePrompt(report, options),
         maxTokens: 2200,
         effort: 'fast',
+        maxTurns: 3,
+        readOnly: true,
       });
       if (requestId !== state.adviceRequestId) return;
-      const trimmed = text.trim();
+      const trimmed = String(result.text || '').trim();
       if (!trimmed) throw new Error('AI 未返回内容');
       state.advice.aiText = trimmed;
+      state.advice.usedAgent = !!result.usedAgent;
       state.advice.updatedAt = new Date().toISOString();
       state.advice.error = '';
       save();
@@ -2462,16 +2627,19 @@
     if (state.tab === 'insights') renderInsights();
 
     try {
-      const text = await AI.chatStream(cfg, {
+      const result = await runWithAgentOrChat(cfg, {
         system: prescriptionSystemPrompt(),
-        messages: [{ role: 'user', content: prescriptionPrompt(report, { minutes }) }],
+        prompt: prescriptionPrompt(report, { minutes }),
         maxTokens: 1800,
         effort: 'fast',
+        maxTurns: 3,
+        readOnly: true,
       });
       if (requestId !== state.prescriptionRequestId) return;
-      const trimmed = text.trim();
+      const trimmed = String(result.text || '').trim();
       if (!trimmed) throw new Error('AI 未返回内容');
       state.prescription.aiText = trimmed;
+      state.prescription.usedAgent = !!result.usedAgent;
       state.prescription.updatedAt = new Date().toISOString();
       state.prescription.error = '';
       save();
@@ -2512,6 +2680,9 @@
       ...CF.statsBrief(agg, prevAgg, { from: range.from, to: range.to }),
       范围说明: range.all ? '全部历史记录' : `最近 ${range.days} 天；回答应优先使用该范围，除非用户明确追问更早记录。`,
     };
+    if (String(state.settings.coachMemory || '').trim()) {
+      ctx['教练长期备忘'] = String(state.settings.coachMemory).trim();
+    }
     return ctx;
   }
 
@@ -2638,7 +2809,9 @@
 3. 连续对话中结合上文，不要每次重复同一套模板；用户追问时直接细化上一轮方案。
 4. 建议要可执行：明确频率、动作、组数次数、强度或进度；数据不足时说明还缺什么。
 5. 中文、直接、少客套；可用短列表和小标题。涉及疼痛、胸闷、眩晕等风险时，提示停止训练并寻求专业医疗评估。
-6. 不替代医生诊断，不把主观不适直接归因于确定疾病。`;
+6. 不替代医生诊断，不把主观不适直接归因于确定疾病。
+7. 不要声称已经保存、修改或删除了训练记录；需要写入时只能生成“待确认”的修改方案，由用户点击确认后才生效。
+8. 每次回答前先阅读数据中的“教练长期备忘”，把它当作长期约束；若与本次问题冲突，以用户本轮明确指令为准。`;
   }
 
   function coachQuestionWithContext(question, attachments = []) {
@@ -2698,6 +2871,11 @@ ${question}
     get_workout: '单日训练记录',
     get_exercise_history: '动作历史',
     get_body_metrics: '体重体脂',
+    propose_workout_update: '准备训练记录修改',
+    propose_workout_note: '准备备注修改',
+    propose_body_metrics: '准备身体数据',
+    propose_advice: '准备保存建议',
+    propose_coach_memory: '准备更新教练备忘',
   };
 
   function coachToolLabel(name) {
@@ -2708,11 +2886,105 @@ ${question}
     const trace = Array.isArray(msg?.toolTrace) ? msg.toolTrace : [];
     if (!trace.length) return '';
     const items = trace.map((item) => {
-      const status = item.status === 'running' ? '查询中' : (item.status === 'error' ? '失败' : '已查询');
+      const status = item.status === 'running' ? '执行中' : (item.status === 'error' ? '失败' : '已完成');
       const cls = item.status === 'running' ? 'running' : (item.status === 'error' ? 'error' : 'done');
       return `<span class="coach-tool-chip ${cls}">${esc(coachToolLabel(item.name))} · ${status}</span>`;
     }).join('');
     return `<div class="coach-tool-trace">${items}</div>`;
+  }
+
+  function sparkBarsSVG(points) {
+    const clean = (points || []).filter((p) => Number.isFinite(Number(p.value)) && Number(p.value) > 0);
+    if (!clean.length) return '';
+    const w = 220; const h = 48; const gap = 4;
+    const max = Math.max(...clean.map((p) => Number(p.value))) || 1;
+    const bh = Math.max(2, Math.floor((w - gap * (clean.length - 1)) / clean.length));
+    const rects = clean.map((p, i) => {
+      const barH = Math.max(3, Math.round((Number(p.value) / max) * (h - 4)));
+      const x = i * (bh + gap);
+      return `<rect x="${x}" y="${h - barH}" width="${bh}" height="${barH}" rx="2" class="agent-bar"></rect>`;
+    }).join('');
+    return `<svg class="agent-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="最近趋势">${rects}</svg>`;
+  }
+
+  function sparkLineSVG(points) {
+    const clean = (points || []).filter((p) => Number.isFinite(Number(p.value)));
+    if (clean.length < 2) return '';
+    const w = 220; const h = 44; const pad = 4;
+    const vals = clean.map((p) => Number(p.value));
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    const span = max - min || 1;
+    const coords = clean.map((p, i) => {
+      const x = pad + (i / (clean.length - 1)) * (w - pad * 2);
+      const y = h - pad - ((Number(p.value) - min) / span) * (h - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    return `<svg class="agent-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="体重趋势">
+      <polyline class="agent-line" points="${coords.join(' ')}"></polyline>
+    </svg>`;
+  }
+
+  function agentCardHTML(card) {
+    if (!card) return '';
+    const head = `<div class="agent-card-head"><span class="agent-card-title">${esc(card.title || '训练数据')}</span>${card.subtitle ? `<span class="agent-card-sub">${esc(card.subtitle)}</span>` : ''}</div>`;
+    if (card.type === 'summary') {
+      const metrics = (card.metrics || []).map((m) => `<div class="agent-metric"><span>${esc(m.label)}</span><b>${esc(m.value)}</b></div>`).join('');
+      return `<div class="agent-card">${head}<div class="agent-metrics">${metrics}</div></div>`;
+    }
+    if (card.type === 'exercise_trend') {
+      const chart = sparkBarsSVG(card.series);
+      const rows = (card.rows || []).map((r) => `<div class="agent-row"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join('');
+      return `<div class="agent-card">${head}${chart}${rows ? `<div class="agent-rows">${rows}</div>` : ''}</div>`;
+    }
+    if (card.type === 'metric_trend') {
+      const chart = sparkLineSVG(card.series);
+      const delta = Number.isFinite(Number(card.delta))
+        ? `<div class="agent-delta">区间变化 ${Number(card.delta) > 0 ? '+' : ''}${CF.round(Number(card.delta), 1)} kg</div>` : '';
+      return `<div class="agent-card">${head}${chart}${delta}</div>`;
+    }
+    if (card.type === 'workout') {
+      const rows = (card.rows || []).map((r) => `<div class="agent-row"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join('');
+      return `<div class="agent-card">${head}${rows ? `<div class="agent-rows">${rows}</div>` : ''}</div>`;
+    }
+    return '';
+  }
+
+  function coachCardsHTML(msg) {
+    const cards = Array.isArray(msg?.toolCards) ? msg.toolCards : [];
+    if (!cards.length) return '';
+    return `<div class="agent-cards">${cards.map(agentCardHTML).join('')}</div>`;
+  }
+
+  function proposalStatusLabel(status) {
+    if (status === 'confirmed') return '已应用';
+    if (status === 'cancelled') return '已取消';
+    return '待确认';
+  }
+
+  function coachProposalsHTML(msg, msgIndex) {
+    const list = Array.isArray(msg?.proposals) ? msg.proposals : [];
+    if (!list.length) return '';
+    return `<div class="agent-proposals">${list.map((p) => {
+      const status = p.status || 'pending';
+      const lines = Array.isArray(p.preview) ? p.preview : (p.preview ? [String(p.preview)] : []);
+      const preview = lines.length
+        ? `<ul class="proposal-preview">${lines.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>` : '';
+      let footer = '';
+      if (status === 'pending') {
+        footer = `<div class="proposal-actions">
+          <button class="btn primary small" type="button" data-proposal-act="confirm" data-msg="${msgIndex}" data-proposal="${esc(p.id)}">确认应用</button>
+          <button class="btn ghost small" type="button" data-proposal-act="cancel" data-msg="${msgIndex}" data-proposal="${esc(p.id)}">取消</button>
+        </div>`;
+      } else {
+        footer = `<div class="proposal-state ${status === 'confirmed' ? 'done' : 'cancelled'}">${status === 'confirmed' ? '✓ 已应用到本地数据' : '已取消，不会修改数据'}</div>`;
+      }
+      return `<div class="agent-proposal ${status}" data-proposal-id="${esc(p.id)}">
+        <div class="proposal-head"><span class="proposal-badge">${proposalStatusLabel(status)}</span><strong>${esc(p.title || '修改数据')}</strong></div>
+        ${p.summary ? `<div class="proposal-summary">${esc(p.summary)}</div>` : ''}
+        ${preview}${footer}
+      </div>`;
+    }).join('')}</div>`;
   }
 
   function coachMessageHTML(msg, index) {
@@ -2725,6 +2997,8 @@ ${question}
       : renderMarkdownLite(msg.content || '');
     const warning = msg.warning ? `<div class="coach-warning">${esc(msg.warning)}</div>` : '';
     const toolTrace = msg.role === 'assistant' ? coachToolTraceHTML(msg) : '';
+    const toolCards = msg.role === 'assistant' ? coachCardsHTML(msg) : '';
+    const proposals = msg.role === 'assistant' ? coachProposalsHTML(msg, index) : '';
     const citations = Array.isArray(msg.citations) && msg.citations.length
       ? `<div class="coach-citations">参考日期：${msg.citations.slice(0, 10).map(esc).join('、')}</div>`
       : '';
@@ -2732,14 +3006,14 @@ ${question}
     const feedback = msg.role === 'assistant' && !msg.pending ? `
       <div class="coach-actions">
         <button type="button" class="mini-btn" data-coach-act="retry" data-index="${index}">重试</button>
-        <button type="button" class="mini-btn ${msg.feedback === 'up' ? 'primary' : ''}" data-coach-act="helpful" data-index="${index}" data-value="up">有用</button>
-        <button type="button" class="mini-btn ${msg.feedback === 'down' ? 'primary' : ''}" data-coach-act="helpful" data-index="${index}" data-value="down">不准</button>
+        <button type="button" class="mini-btn ${msg.feedback === 'up' ? 'primary' : ''}" data-coach-act="feedback" data-index="${index}" data-value="up">有用</button>
+        <button type="button" class="mini-btn ${msg.feedback === 'down' ? 'primary' : ''}" data-coach-act="feedback" data-index="${index}" data-value="down">不准</button>
       </div>` : '';
     const edit = msg.role === 'user' ? `
       <div class="coach-actions"><button type="button" class="mini-btn" data-coach-act="edit" data-index="${index}">编辑后重发</button></div>` : '';
     return `<div class="coach-msg ${msg.role}" data-index="${index}">
       <div class="coach-role">${role}</div>
-      <div class="coach-bubble ${msg.error ? 'error' : ''}">${body}${toolTrace}${warning}${citations}${diag}${feedback}${edit}</div>
+      <div class="coach-bubble ${msg.error ? 'error' : ''}">${body}${toolTrace}${toolCards}${proposals}${warning}${citations}${diag}${feedback}${edit}</div>
     </div>`;
   }
 
@@ -2775,6 +3049,8 @@ ${question}
     coachLastRender = now;
     bubble.innerHTML = renderMarkdownLite(msg.content || '')
       + coachToolTraceHTML(msg)
+      + coachCardsHTML(msg)
+      + coachProposalsHTML(msg, index)
       + (msg.warning ? `<div class="coach-warning">${esc(msg.warning)}</div>` : '');
     scrollCoachToBottom();
   }
@@ -2906,6 +3182,8 @@ ${question}
       let finalText = '';
       let agentUsed = false;
       let agentTrace = [];
+      let agentCards = [];
+      let agentProposals = [];
       const agentAvailable = typeof CFAgent !== 'undefined' && CFAgent.isAvailable(cfg);
       if (agentAvailable) {
         try {
@@ -2916,6 +3194,22 @@ ${question}
             effort: coachEffort,
             signal: coachAbort.signal,
             getEntries: () => state.entries,
+            getProfile: () => state.settings.coachMemory || '',
+            onProposal: ({ item, proposals }) => {
+              const msg = coachMessages[assistantIndex];
+              if (!msg) return;
+              msg.proposals = proposals;
+              agentProposals = proposals;
+              updateCoachBubble(assistantIndex, true);
+              setCoachStatus(`已准备修改：${item?.title || '待确认'}（需确认后保存）`);
+            },
+            onToolCard: ({ cards }) => {
+              const msg = coachMessages[assistantIndex];
+              if (!msg) return;
+              msg.toolCards = cards;
+              agentCards = cards;
+              updateCoachBubble(assistantIndex, true);
+            },
             onDelta: (full) => {
               content = full;
               const msg = coachMessages[assistantIndex];
@@ -2946,6 +3240,8 @@ ${question}
           finalText = result.finalText || content;
           agentUsed = true;
           agentTrace = Array.isArray(result.trace) ? result.trace : [];
+          agentCards = Array.isArray(result.cards) ? result.cards : agentCards;
+          agentProposals = Array.isArray(result.proposals) ? result.proposals : agentProposals;
         } catch (e) {
           const canFallback = e?.name !== 'AbortError'
             && !String(content || '').trim()
@@ -2993,6 +3289,8 @@ ${question}
       doneMsg.warning = warning;
       doneMsg.error = false;
       doneMsg.toolTrace = agentTrace.length ? agentTrace : (doneMsg.toolTrace || []);
+      if (agentCards.length) doneMsg.toolCards = agentCards;
+      if (agentProposals.length) doneMsg.proposals = agentProposals;
       doneMsg.citations = recall.dates;
       doneMsg.diagnostics = [
         cfg.model || '未知模型',
@@ -3044,7 +3342,213 @@ ${question}
     $('#aiQuestion')?.focus();
   }
 
+  function applyAgentProposal(proposal) {
+    if (!proposal || proposal.status === 'confirmed') return { ok: false, message: '该提案已处理' };
+    const payload = proposal.payload || {};
+    const before = {
+      entries: JSON.parse(JSON.stringify(state.entries)),
+      advice: state.advice ? JSON.parse(JSON.stringify(state.advice)) : null,
+      coachMemory: state.settings.coachMemory || '',
+    };
+    const now = new Date().toISOString();
+    let entriesChanged = false;
+    let changedDate = '';
+    let message = '已应用修改';
+    let refreshHero = false;
+
+    if (proposal.type === 'workout_update') {
+      const date = String(payload.date || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, message: '日期格式不正确' };
+      persistSnapshot('agent-workout-update');
+      const idx = state.entries.findIndex((e) => e.date === date);
+      const existing = idx >= 0 ? state.entries[idx] : null;
+      const replace = payload.mode === 'replace';
+      let merged;
+      if (existing && !replace) {
+        merged = {
+          ...existing,
+          strength: mergeStrength(existing.strength, payload.strength || []),
+          cardio: mergeCardio(existing.cardio, payload.cardio || []),
+          body: { ...(existing.body || {}), ...(payload.body || {}) },
+          notes: [...(existing.notes || []), ...((payload.notes || []).filter(Boolean))].slice(0, 12),
+          rawTexts: [...(existing.rawTexts || []), payload.rawText || ''].map((x) => String(x || '').trim()).filter(Boolean).slice(0, 12),
+          editedAt: now,
+          aiProcessedAt: now,
+        };
+      } else if (existing && replace) {
+        merged = {
+          ...existing,
+          strength: payload.strength || [],
+          cardio: payload.cardio || [],
+          body: payload.body || {},
+          notes: (payload.notes || []).filter(Boolean).slice(0, 12),
+          rawTexts: payload.rawText ? [payload.rawText] : [],
+          strengthSec: null,
+          editedAt: now,
+          aiProcessedAt: now,
+        };
+      } else {
+        merged = {
+          date,
+          strength: payload.strength || [],
+          cardio: payload.cardio || [],
+          body: payload.body || {},
+          notes: (payload.notes || []).filter(Boolean).slice(0, 12),
+          rawTexts: payload.rawText ? [payload.rawText] : [],
+          source: 'AI 教练',
+          editedAt: now,
+          aiProcessedAt: now,
+        };
+      }
+      const norm = normalizeEntry(merged);
+      norm.aiPending = false;
+      norm.aiProcessedAt = now;
+      if (idx >= 0) state.entries[idx] = norm;
+      else state.entries.push(norm);
+      state.entries.sort((a, b) => (a.date < b.date ? 1 : -1));
+      entriesChanged = true;
+      changedDate = date;
+      refreshHero = true;
+      message = `已写入 ${date} 的训练记录`;
+    } else if (proposal.type === 'workout_note') {
+      const date = String(payload.date || '');
+      const idx = state.entries.findIndex((e) => e.date === date);
+      if (idx < 0) return { ok: false, message: `${date} 没有可修改的记录` };
+      persistSnapshot('agent-workout-note');
+      const existing = state.entries[idx];
+      const note = String(payload.note || '').trim();
+      if (!note) return { ok: false, message: '备注不能为空' };
+      const imageNotes = (existing.notes || []).filter((n) => /^\[.*\]\((?:images|data)\//.test(String(n || '')));
+      const notes = payload.mode === 'replace'
+        ? [...imageNotes, note]
+        : [...(existing.notes || []), note];
+      const norm = normalizeEntry({ ...existing, notes: notes.slice(0, 12), editedAt: now });
+      norm.aiPending = false;
+      state.entries[idx] = norm;
+      entriesChanged = true;
+      changedDate = date;
+      refreshHero = true;
+      message = `已更新 ${date} 的备注`;
+    } else if (proposal.type === 'body_metrics') {
+      const date = String(payload.date || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, message: '日期格式不正确' };
+      const body = payload.body || {};
+      if (body.weight == null && body.bodyfat == null) return { ok: false, message: '没有可写入的身体数据' };
+      persistSnapshot('agent-body-metrics');
+      const idx = state.entries.findIndex((e) => e.date === date);
+      const existing = idx >= 0 ? state.entries[idx] : null;
+      const merged = existing
+        ? { ...existing, body: { ...(existing.body || {}), ...body }, editedAt: now, aiProcessedAt: now }
+        : { date, body: { ...body }, source: 'AI 教练', editedAt: now, aiProcessedAt: now };
+      const norm = normalizeEntry(merged);
+      norm.aiPending = false;
+      norm.aiProcessedAt = now;
+      if (idx >= 0) state.entries[idx] = norm;
+      else state.entries.push(norm);
+      state.entries.sort((a, b) => (a.date < b.date ? 1 : -1));
+      entriesChanged = true;
+      changedDate = date;
+      refreshHero = true;
+      message = `已更新 ${date} 的身体数据`;
+    } else if (proposal.type === 'advice') {
+      const text = String(payload.text || '').trim();
+      if (!text) return { ok: false, message: '建议内容为空' };
+      persistSnapshot('agent-advice');
+      const report = CF.adviceMetrics(state.entries, state.settings);
+      state.advice = {
+        ...report,
+        goal: state.settings.goalText || '',
+        loading: false,
+        error: '',
+        needConfig: false,
+        aiText: text,
+        updatedAt: now,
+        usedAgent: true,
+      };
+      save();
+      message = '已保存为今日 AI 建议';
+    } else if (proposal.type === 'coach_memory') {
+      const text = String(payload.text || '').trim();
+      if (!text) return { ok: false, message: '备忘内容为空' };
+      const old = String(state.settings.coachMemory || '').trim();
+      state.settings.coachMemory = (payload.mode === 'replace' ? text : [old, text].filter(Boolean).join('\n')).slice(0, 800);
+      const memInput = $('#coachMemoryInput');
+      if (memInput && document.activeElement !== memInput) memInput.value = state.settings.coachMemory;
+      save();
+      message = '已更新教练长期备忘';
+    } else {
+      return { ok: false, message: '不支持的修改类型' };
+    }
+
+    if (entriesChanged) {
+      save();
+      schedulePush();
+      renderHero();
+      renderEntryList();
+      renderStats();
+      hydrateImages($('#view-log'));
+      if (state.tab === 'insights') renderInsights();
+      void refreshAdvice({ reason: 'agent', date: changedDate, preserveText: false });
+      if (refreshHero) void generateHeroInsight({ force: true });
+    }
+    if (state.tab === 'insights' && proposal.type === 'advice') renderInsights();
+
+    showUndo(`AI 已修改：${proposal.title || message}`, () => {
+      state.entries = before.entries;
+      state.advice = before.advice;
+      state.settings.coachMemory = before.coachMemory;
+      const memInput = $('#coachMemoryInput');
+      if (memInput) memInput.value = before.coachMemory;
+      save();
+      if (entriesChanged) {
+        schedulePush();
+        renderHero();
+        renderEntryList();
+        renderStats();
+      }
+      if (state.tab === 'insights') renderInsights();
+      toast('已撤销 AI 修改');
+    });
+    return { ok: true, message };
+  }
+
+  async function handleProposalAction(btn) {
+    const index = Number(btn.dataset.msg);
+    const msg = coachMessages[index];
+    const list = Array.isArray(msg?.proposals) ? msg.proposals : [];
+    const proposal = list.find((p) => p.id === btn.dataset.proposal);
+    if (!proposal) return;
+    const action = btn.dataset.proposalAct;
+    if (action === 'cancel') {
+      if (proposal.status !== 'pending') return;
+      proposal.status = 'cancelled';
+      saveCoachConversation();
+      renderCoach();
+      toast('已取消，未修改数据');
+      return;
+    }
+    if (action !== 'confirm' || proposal.status !== 'pending') return;
+    btn.disabled = true;
+    const res = applyAgentProposal(proposal);
+    if (!res.ok) {
+      btn.disabled = false;
+      toast(res.message || '应用失败');
+      return;
+    }
+    proposal.status = 'confirmed';
+    proposal.appliedAt = new Date().toISOString();
+    saveCoachConversation();
+    renderCoach();
+    toast(res.message || '已应用修改');
+  }
+
   async function handleCoachAction(ev) {
+    const proposalBtn = ev.target.closest('[data-proposal-act]');
+    if (proposalBtn) {
+      if (coachRunning) return;
+      await handleProposalAction(proposalBtn);
+      return;
+    }
     const btn = ev.target.closest('[data-coach-act]');
     if (!btn || coachRunning) return;
     const index = Number(btn.dataset.index);
@@ -3253,7 +3757,7 @@ ${question}
 
   // ---------- 导航 ----------
   function renderCurrentView() {
-    if (state.tab === 'log') { renderHero(); renderEntryList(); hydrateImages($('#view-log')); }
+    if (state.tab === 'log') { renderHero(); renderEntryList(); hydrateImages($('#view-log')); maybeAutoHeroInsight(); }
     if (state.tab === 'stats') renderStats();
     if (state.tab === 'insights') renderInsights();
     if (state.tab === 'advice') renderAdvice();
@@ -4050,20 +4554,34 @@ ${question}
         input.focus();
       }
     });
+    $('#heroCards')?.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-hero-act]');
+      if (!btn) return;
+      if (btn.dataset.heroAct === 'settings') {
+        switchTab('settings');
+        return;
+      }
+      if (btn.dataset.heroAct === 'refresh') void generateHeroInsight({ manual: true, force: true });
+    });
+    $('#coachMemoryInput')?.addEventListener('change', () => {
+      syncGoalInputs();
+      save();
+    });
     $('#btnGoalAnalyze')?.addEventListener('click', () => {
-      state.settings.goalText = $('#goalInput')?.value.trim() || '';
+      syncGoalInputs();
       save();
       refreshAdvice({ reason: 'goal', force: true, manual: true, preserveText: false });
+      void generateHeroInsight({ force: true });
     });
     $('#btnRefreshAdvice')?.addEventListener('click', () => {
-      state.settings.goalText = $('#goalInput')?.value.trim() || state.settings.goalText || '';
+      syncGoalInputs();
       save();
       refreshAdvice({ reason: 'manual', force: true, manual: true, preserveText: false });
     });
     $('#adviceAi')?.addEventListener('click', (ev) => {
       if (ev.target.closest('[data-advice-settings]')) switchTab('settings');
       if (ev.target.closest('[data-advice-retry]')) {
-        state.settings.goalText = $('#goalInput')?.value.trim() || state.settings.goalText || '';
+        syncGoalInputs();
         save();
         refreshAdvice({ reason: 'manual', force: true, manual: true, preserveText: false });
       }
@@ -4076,14 +4594,14 @@ ${question}
       renderPrescription(!!(aiCfg().apiKey && aiCfg().model));
     });
     $('#btnGeneratePrescription')?.addEventListener('click', () => {
-      state.settings.goalText = $('#goalInput')?.value.trim() || state.settings.goalText || '';
+      syncGoalInputs();
       save();
       void generatePrescription({ force: true, manual: true });
     });
     $('#prescriptionAi')?.addEventListener('click', (ev) => {
       if (ev.target.closest('[data-prescription-settings]')) switchTab('settings');
       if (ev.target.closest('[data-prescription-retry]')) {
-        state.settings.goalText = $('#goalInput')?.value.trim() || state.settings.goalText || '';
+        syncGoalInputs();
         save();
         void generatePrescription({ force: true, manual: true });
       }
@@ -4806,6 +5324,7 @@ ${question}
     toast(editing ? `已更新 ${date} 的记录` : (target ? `已合并到 ${date} 的记录` : `已保存到 ${date}`));
     schedulePush();
     void refreshAdvice({ reason: 'save', date, preserveText: false });
+    void generateHeroInsight({ force: true });
     showUndo(`已保存 ${date}`, () => {
       state.entries = beforeEntries.map((e) => (e.date === date
         ? { ...e, editedAt: new Date().toISOString() }
