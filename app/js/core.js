@@ -1139,7 +1139,7 @@
     };
   };
 
-  /* 跑步专项（挂件/Agent 共用）：基于近 90 天 3 km 以上跑步做半马等价预测与配速/心率区间 */
+  /* 半马跑步挂件（挂件/Agent 共用）：基于近 90 天 3 km 以上跑步做半马等价预测与配速/心率区间 */
   CF.runningFocus = function (entries, options = {}) {
     const today = /^\d{4}-\d{2}-\d{2}$/.test(String(options.today || '')) ? options.today : todayISO();
     const runs = CF.runSeries(entries || []).filter((r) => r.date <= today);
@@ -1458,6 +1458,176 @@
       : `仅 ${timed}/${sessions} 次力量训练记录了时长（已记录合计约 ${totalMin} 分钟），另有 ${missing} 次未记录；不能把 ${totalMin} 分钟当作力量训练总时长`;
     return { timed, missing, incomplete: true, note, totalMin };
   }
+
+  CF.heroInsightStamp = function (entries, from, to, goalText, coachMemory) {
+    const list = (entries || [])
+      .filter((e) => e && !e.deletedAt && e.date >= from && e.date <= to)
+      .sort((a, b) => (a.date < b.date ? -1 : 1));
+    const days = list.map((e) => {
+      const st = CF.entryStats(e);
+      return [
+        e.date,
+        st.strengthSec || 0,
+        st.strengthSecEstimated ? 1 : 0,
+        st.sets,
+        st.reps,
+        Math.round(st.tonnage),
+        st.cardioSec || 0,
+        Math.round(st.cardioKm * 100),
+        e.date === to ? (e.notes || []).join('|') : '',
+        e.date === to ? (e.rawTexts || []).join('|').slice(-240) : '',
+        e.date === to ? (e.aiPending ? 1 : 0) : 0,
+      ];
+    });
+    const raw = JSON.stringify({ days, goalText: goalText || '', coachMemory: coachMemory || '' });
+    let h = 5381;
+    for (let i = 0; i < raw.length; i += 1) h = ((h << 5) + h + raw.charCodeAt(i)) | 0;
+    return String(h >>> 0);
+  };
+
+  CF.normalizeCoachState = function (input, maxMessages = 40) {
+    const src = input && typeof input === 'object' ? input : null;
+    if (!src) return null;
+    const limit = Math.max(1, Number(maxMessages) || 40);
+    const normMessages = (list) => (Array.isArray(list) ? list : [])
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && !m.pending && String(m.content || '').trim())
+      .slice(-limit)
+      .map((m) => {
+        const out = { role: m.role, content: String(m.content) };
+        if (m.ts) out.ts = String(m.ts);
+        if (Array.isArray(m.attachments) && m.attachments.length) {
+          out.attachments = m.attachments.map((a) => ({ type: a?.type || 'file', title: String(a?.title || '') }));
+        }
+        if (m.feedback) out.feedback = String(m.feedback);
+        if (m.warning) out.warning = String(m.warning);
+        if (m.error) out.error = true;
+        if (m.errorCategory) out.errorCategory = String(m.errorCategory);
+        if (Array.isArray(m.citations) && m.citations.length) out.citations = m.citations.map(String);
+        if (m.diagnostics) out.diagnostics = String(m.diagnostics);
+        if (Array.isArray(m.toolCards) && m.toolCards.length) out.toolCards = m.toolCards;
+        if (Array.isArray(m.proposals) && m.proposals.length) out.proposals = m.proposals;
+        return out;
+      });
+
+    const conversations = [];
+    let legacyClearedAt = '';
+    if (Array.isArray(src.conversations)) {
+      src.conversations.forEach((c) => {
+        if (!c || typeof c !== 'object') return;
+        const id = String(c.id || '').trim();
+        if (!id) return;
+        const messages = normMessages(c.messages);
+        conversations.push({
+          id,
+          title: String(c.title || ''),
+          messages,
+          createdAt: String(c.createdAt || '') || messages[0]?.ts || '',
+          updatedAt: String(c.updatedAt || '') || messages[messages.length - 1]?.ts || '',
+        });
+      });
+    } else if (Array.isArray(src.messages)) {
+      // 兼容旧版单对话结构
+      const messages = normMessages(src.messages);
+      const oldUpdatedAt = String(src.updatedAt || '').trim();
+      if (messages.length) {
+        conversations.push({
+          id: 'legacy',
+          title: '',
+          messages,
+          createdAt: messages[0]?.ts || oldUpdatedAt || '',
+          updatedAt: oldUpdatedAt || messages[messages.length - 1]?.ts || '',
+        });
+      } else if (oldUpdatedAt) {
+        legacyClearedAt = oldUpdatedAt;
+      }
+    }
+
+    const deleted = {};
+    if (src.deleted && typeof src.deleted === 'object') {
+      Object.keys(src.deleted).forEach((k) => {
+        const t = String(src.deleted[k] || '').trim();
+        if (k && t) deleted[k] = t;
+      });
+    }
+    if (legacyClearedAt && !deleted.legacy) deleted.legacy = legacyClearedAt;
+    const deletedAt = (id) => Date.parse(deleted[id] || '') || 0;
+    const kept = conversations
+      .filter((c) => !(deleted[c.id] && deletedAt(c.id) >= (Date.parse(c.updatedAt) || 0)))
+      .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+    const updatedAt = String(src.updatedAt || '').trim();
+    const hasDeleted = Object.keys(deleted).length > 0;
+    if (!kept.length && !hasDeleted && !updatedAt) return null;
+    const wanted = String(src.activeId || '').trim();
+    const activeId = kept.some((c) => c.id === wanted) ? wanted : (kept[0]?.id || '');
+    const effort = src.effort === 'fast' || src.effort === 'max' ? src.effort : 'high';
+    return {
+      effort,
+      activeId,
+      conversations: kept,
+      deleted,
+      updatedAt: updatedAt || kept[0]?.updatedAt || '',
+    };
+  };
+
+  CF.mergeCoachState = function (local, remote, maxMessages = 40) {
+    const a = CF.normalizeCoachState(local, maxMessages);
+    const b = CF.normalizeCoachState(remote, maxMessages);
+    if (!a) return b;
+    if (!b) return a;
+    const timeOf = (v) => Date.parse(String(v || '')) || 0;
+    const deleted = { ...a.deleted };
+    Object.keys(b.deleted || {}).forEach((id) => {
+      if (timeOf(b.deleted[id]) > timeOf(deleted[id])) deleted[id] = b.deleted[id];
+    });
+    const map = {};
+    [a, b].forEach((st) => {
+      (st.conversations || []).forEach((c) => {
+        const prev = map[c.id];
+        if (!prev || timeOf(c.updatedAt) > timeOf(prev.updatedAt)) map[c.id] = c;
+      });
+    });
+    const alive = Object.keys(map)
+      .map((id) => map[id])
+      .filter((c) => !(deleted[c.id] && timeOf(deleted[c.id]) >= timeOf(c.updatedAt)))
+      .sort((x, y) => timeOf(y.updatedAt) - timeOf(x.updatedAt));
+    const newer = timeOf(b.updatedAt) > timeOf(a.updatedAt) ? b : a;
+    const older = newer === b ? a : b;
+    const activeId = alive.some((c) => c.id === newer.activeId)
+      ? newer.activeId
+      : (alive.some((c) => c.id === older.activeId) ? older.activeId : (alive[0]?.id || ''));
+    const delKeys = Object.keys(deleted)
+      .sort((x, y) => timeOf(deleted[y]) - timeOf(deleted[x]))
+      .slice(0, 100);
+    const trimmedDeleted = {};
+    delKeys.forEach((id) => { trimmedDeleted[id] = deleted[id]; });
+    return {
+      effort: newer.effort || older.effort || 'high',
+      activeId,
+      conversations: alive.slice(0, 50),
+      deleted: trimmedDeleted,
+      updatedAt: newer.updatedAt || older.updatedAt || '',
+    };
+  };
+
+  CF.mergeAiState = function (local, remote) {
+    const L = local && typeof local === 'object' ? local : {};
+    const R = remote && typeof remote === 'object' ? remote : {};
+    const timeOf = (x) => Date.parse(String((x && x.updatedAt) || '')) || 0;
+    const pick = (key) => {
+      const a = L[key] && typeof L[key] === 'object' ? L[key] : null;
+      const b = R[key] && typeof R[key] === 'object' ? R[key] : null;
+      if (!a) return b;
+      if (!b) return a;
+      return timeOf(b) > timeOf(a) ? b : a;
+    };
+    return {
+      schema: 1,
+      heroInsight: pick('heroInsight'),
+      advice: pick('advice'),
+      prescription: pick('prescription'),
+      coach: CF.mergeCoachState(L.coach, R.coach),
+    };
+  };
 
   CF.statsBrief = function (agg, prevAgg, range) {
     if (!agg) return null;

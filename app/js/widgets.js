@@ -55,11 +55,11 @@
     }
   };
 
-  // ---------- 内置挂件：跑步专项（半马） ----------
+  // ---------- 内置挂件：半马跑步 ----------
   Widgets.register({
     id: 'running-focus',
-    name: '跑步专项',
-    description: '半马等价预测、目标配速与心率区间，适合备赛期按需添加。',
+    name: '半马跑步',
+    description: '半马等价预测、目标配速和心率区间，适合半马备赛期按需添加。',
     icon: '🏃',
     defaultEnabled: false,
     render(ctx) {

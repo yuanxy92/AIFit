@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 <meta name="theme-color" content="#171310" />
-<meta name="app-version" content="1.4.1" />
+<meta name="app-version" content="1.4.2" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <title>AIFit · 智能健身</title>
@@ -378,8 +378,11 @@
   <section class="view" id="view-insights">
     <div class="insight-hero card">
       <div class="insight-hero-text">
-        <h2>AI 训练建议</h2>
-        <p id="adviceHeadline">保存训练或更新目标后，由 AI 结合近期记录生成安排。</p>
+        <div class="insight-hero-head">
+          <h2>AI 今日重点</h2>
+          <button class="btn ghost small" id="btnInsightHeroRefresh" type="button">刷新</button>
+        </div>
+        <p id="adviceHeadline">配置 AI 模型后，会结合最近 7 天训练生成今日重点。</p>
         <span id="adviceUpdated" class="insight-updated"></span>
       </div>
     </div>
@@ -446,8 +449,12 @@
               <option value="max">深度</option>
             </select>
           </label>
-          <button type="button" class="btn ghost small" id="btnCoachReset">新对话</button>
         </div>
+      </div>
+      <div class="coach-conv-bar">
+        <select id="coachConversationSelect" aria-label="历史对话"></select>
+        <button type="button" class="btn ghost small" id="btnCoachReset">新对话</button>
+        <button type="button" class="btn ghost small" id="btnCoachDelete">删除</button>
       </div>
       <div class="coach-thread" id="coachThread"></div>
       <div class="coach-chips" id="coachChips" aria-label="快捷提问">
@@ -457,13 +464,6 @@
         <button type="button" class="chip-btn" data-q="结合我的目标和备忘，明天练什么？">明天练什么</button>
       </div>
       <div class="coach-composer">
-        <div class="coach-range" id="coachRangeChips" aria-label="AI 问答数据范围">
-          <span>数据范围</span>
-          <button type="button" data-coach-days="7">7 天</button>
-          <button type="button" class="active" data-coach-days="30">30 天</button>
-          <button type="button" data-coach-days="90">90 天</button>
-          <button type="button" data-coach-days="all">全部</button>
-        </div>
         <div class="coach-attachments" id="coachAttachments" hidden></div>
         <textarea id="aiQuestion" rows="2" placeholder="可以追问，也可以让我帮你记一笔，例如：把昨天跑步 5km 记上…"></textarea>
         <button class="btn primary" id="btnAI">发送</button>
@@ -583,7 +583,9 @@
         <label>API 地址<input id="aiBase" placeholder="https://api.deepseek.com" /></label>
         <label>模型<input id="aiModel" placeholder="deepseek-flash" /></label>
         <label>API Key<input id="aiKey" type="password" placeholder="sk-..." /></label>
+        <label>教练对话保留上限<input id="coachMaxConversations" type="number" min="1" max="50" step="1" value="10" /></label>
       </div>
+      <p class="tip">AI 教练可保留多个对话；超出上限时自动移除最久未更新的对话。</p>
       <label class="check"><input type="checkbox" id="aiProxy" checked /> 通过本地代理转发（解决浏览器跨域限制）</label>
       <p class="tip" id="aiHint"></p>
       <div class="btn-row"><button class="btn ghost" id="btnTestAi">测试连接</button><span class="status" id="testAiOut"></span></div>

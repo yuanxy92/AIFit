@@ -118,3 +118,33 @@ test('备注中的“力量训练时长...约 N 分钟”可解析为截图估�
   assert.equal(stats.strengthSec, 2400);
   assert.equal(stats.strengthSecEstimated, true);
 });
+
+test('今日重点数据指纹随训练时长与有氧数据变化', () => {
+  const base = [
+    {
+      date: '2026-12-18',
+      strengthSec: 2700,
+      strength: [{ exercise: '深蹲', items: [{ weight: 80, reps: 8, sets: 4 }] }],
+      cardio: [],
+      notes: [],
+    },
+    {
+      date: '2026-12-21',
+      strengthSec: 2520,
+      strength: [{ exercise: '卧推', items: [{ weight: 60, reps: 8, sets: 4 }] }],
+      cardio: [{ kind: '跑步', distanceKm: 5, sec: 1800 }],
+      notes: ['状态不错'],
+    },
+  ];
+  const a = CF.heroInsightStamp(base, '2026-12-15', '2026-12-21', '增肌', '膝盖注意');
+  const same = CF.heroInsightStamp(base.map((e) => ({ ...e })), '2026-12-15', '2026-12-21', '增肌', '膝盖注意');
+  assert.equal(a, same);
+
+  const noSec = [{ ...base[0], strengthSec: null }, base[1]];
+  assert.notEqual(a, CF.heroInsightStamp(noSec, '2026-12-15', '2026-12-21', '增肌', '膝盖注意'));
+
+  const moreCardio = [base[0], { ...base[1], cardio: [{ kind: '跑步', distanceKm: 8, sec: 2700 }] }];
+  assert.notEqual(a, CF.heroInsightStamp(moreCardio, '2026-12-15', '2026-12-21', '增肌', '膝盖注意'));
+
+  assert.notEqual(a, CF.heroInsightStamp(base, '2026-12-15', '2026-12-21', '减脂', '膝盖注意'));
+});

@@ -1292,6 +1292,12 @@ select { -webkit-appearance: none; appearance: none; background-image: linear-gr
 .md code { background: rgba(255,255,255,.09); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
 .error { color: var(--red); font-size: 13px; }
 .coach-head-actions { display: flex; align-items: center; gap: 8px; }
+.coach-conv-bar { display: flex; align-items: center; gap: 6px; margin: 2px 0 6px; }
+.coach-conv-bar select {
+  flex: 1; min-width: 0; min-height: 30px; padding: 4px 8px; border-radius: 9px;
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--line); font-size: 12px;
+}
+.coach-conv-bar .btn { flex: 0 0 auto; min-height: 30px; white-space: nowrap; }
 .coach-effort { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
 .coach-effort select {
   width: auto; min-height: 30px; padding: 4px 8px; border-radius: 9px;
@@ -1338,6 +1344,7 @@ body.coach-open.keyboard-open .coach-card { padding-bottom: 8px; }
   padding-bottom: 10px;
 }
 .coach-card > .card-head,
+.coach-card > .coach-conv-bar,
 .coach-card > .tip,
 .coach-card > .coach-model-hint,
 .coach-card > .coach-chips,
@@ -1383,9 +1390,24 @@ body.coach-open.keyboard-open .coach-card { padding-bottom: 8px; }
   color: #ffc454; background: rgba(255,159,10,.10); border: 1px solid rgba(255,159,10,.24);
   font-size: 12px;
 }
-.coach-chips { margin: 4px 0 8px; }
-.coach-chips .chip-btn { background: rgba(255,255,255,0.055); }
-.coach-composer { display: flex; align-items: stretch; gap: 8px; }
+.coach-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.coach-chips::-webkit-scrollbar { display: none; }
+.coach-chips .chip-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 6px 12px;
+  font-size: 12px;
+  background: rgba(255,255,255,0.055);
+}
+.coach-composer { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
 .coach-composer textarea {
   flex: 1; min-height: 76px; max-height: 180px; margin: 0; padding: 11px 12px;
   line-height: 1.5; resize: vertical;
@@ -2147,6 +2169,7 @@ select option { background: var(--surface); color: var(--text); }
     padding: 8px;
   }
   body.coach-open.input-focus .coach-meta { display: none; }
+  body.coach-open.input-focus .coach-conv-bar { display: none; }
   body.coach-open.input-focus .coach-composer { gap: 7px; }
   body.coach-open.input-focus .coach-composer textarea,
   body.coach-open.input-focus .coach-composer .btn {
@@ -2659,35 +2682,6 @@ select option { background: var(--surface); color: var(--text); }
   grid-column: 1 / -1;
   grid-row: 3;
 }
-.coach-composer { flex-wrap: wrap; }
-.coach-range {
-  flex: 1 1 100%;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.coach-range > span {
-  margin-right: 2px;
-  color: var(--muted);
-  font-size: 11px;
-}
-.coach-range button {
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 4px 10px;
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 650;
-  cursor: pointer;
-}
-.coach-range button.active {
-  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
-  color: var(--accent);
-}
-
 @media (max-width: 520px) {
   .group-bar-row { grid-template-columns: 64px minmax(0, 1fr) 24px; }
   .pending-ai-bar { align-items: stretch; flex-direction: column; }
@@ -2702,7 +2696,8 @@ select option { background: var(--surface); color: var(--text); }
 
 /* AI 建议页 */
 .insight-hero { padding: 18px 16px; }
-.insight-hero-text h2 { margin-bottom: 5px; }
+.insight-hero-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.insight-hero-text h2 { margin: 0; }
 .insight-hero-text p { margin: 0; color: var(--text-secondary, var(--muted)); font-size: 13px; line-height: 1.55; }
 .insight-updated { display: block; margin-top: 7px; color: var(--dim); font-size: 11px; }
 .goal-chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 9px 0 11px; }

@@ -18,7 +18,7 @@
   };
 
   const STORAGE_KEY = 'crossfit.app.data.v1';
-  const HERO_INSIGHT_VERSION = 2;
+  const HERO_INSIGHT_VERSION = 3;
   const ACCENT_THEMES = ['green', 'blue', 'orange', 'purple', 'pink'];
   const PALETTE_THEMES = [
     { id: 'sand', accent: 'orange' },
@@ -40,6 +40,7 @@
     weeklyGoal: 4,
     goalText: '',
     coachMemory: '',
+    coachMaxConversations: 10,
     prescriptionMinutes: 45,
     targetWeight: '',
     raceDate: '',
@@ -72,6 +73,8 @@
     entryHash: {},
     idxCanon: {},
     idxSha: {},
+    aiRemoteSha: '',
+    aiRemoteCanon: '',
     syncBusy: false,
     imageDiagnostics: null,
     remoteDiagnostics: null,
@@ -135,6 +138,8 @@
         state.entryHash = data.entryHash || {};
         state.idxCanon = data.idxCanon || {};
         state.idxSha = data.idxSha || {};
+        state.aiRemoteSha = String(data.aiRemoteSha || '');
+        state.aiRemoteCanon = String(data.aiRemoteCanon || '');
         state.appliedFixes = Array.isArray(data.appliedFixes) ? data.appliedFixes : [];
         state.trash = Array.isArray(data.trash) ? data.trash.map(normalizeEntry) : [];
         state.advice = data.advice && typeof data.advice === 'object'
@@ -146,6 +151,7 @@
             text: String(data.heroInsight.text),
             updatedAt: data.heroInsight.updatedAt || '',
             version: Number(data.heroInsight.version) || 0,
+            stamp: String(data.heroInsight.stamp || ''),
           }
           : null;
         state.prescription = data.prescription && typeof data.prescription === 'object'
@@ -187,6 +193,8 @@
         entryHash: state.entryHash,
         idxCanon: state.idxCanon,
         idxSha: state.idxSha,
+        aiRemoteSha: state.aiRemoteSha,
+        aiRemoteCanon: state.aiRemoteCanon,
       }));
       return true;
     } catch (e) {
@@ -680,7 +688,7 @@
 
   function heroInsightCardHTML() {
     const today = CF.todayISO();
-    const cached = state.heroInsight && state.heroInsight.date === today && state.heroInsight.version === HERO_INSIGHT_VERSION && state.heroInsight.text ? state.heroInsight : null;
+    const cached = heroInsightCached();
     const cfg = aiCfg();
     const configured = !!(cfg.apiKey && cfg.model);
     let body = '';
@@ -721,14 +729,35 @@
   }
 
   let heroInsightAutoTried = '';
+  let initialSyncSettled = true;
+  function heroInsightStamp() {
+    const today = CF.todayISO();
+    return CF.heroInsightStamp(
+      state.entries,
+      CF.addDays(today, -6),
+      today,
+      state.settings.goalText || '',
+      state.settings.coachMemory || ''
+    );
+  }
+  function heroInsightCached() {
+    const today = CF.todayISO();
+    return state.heroInsight && state.heroInsight.date === today
+      && state.heroInsight.version === HERO_INSIGHT_VERSION
+      && state.heroInsight.stamp === heroInsightStamp()
+      && state.heroInsight.text
+      ? state.heroInsight
+      : null;
+  }
   function maybeAutoHeroInsight() {
     const today = CF.todayISO();
-    if (state.heroInsightBusy) return;
-    if (state.heroInsight && state.heroInsight.date === today && state.heroInsight.version === HERO_INSIGHT_VERSION && state.heroInsight.text) return;
-    if (heroInsightAutoTried === today) return;
+    if (!initialSyncSettled || state.heroInsightBusy) return;
+    if (heroInsightCached()) return;
+    const tryKey = `${today}:${heroInsightStamp()}`;
+    if (heroInsightAutoTried === tryKey) return;
     const cfg = aiCfg();
     if (!cfg.apiKey || !cfg.model) return;
-    heroInsightAutoTried = today;
+    heroInsightAutoTried = tryKey;
     void generateHeroInsight({});
   }
 
@@ -743,9 +772,11 @@
     }
     if (state.heroInsightBusy && !options.force) return;
     const today = CF.todayISO();
+    const stamp = heroInsightStamp();
     const requestId = ++state.heroInsightRequestId;
     state.heroInsightBusy = true;
     if (state.tab === 'log') renderHero();
+    if (state.tab === 'insights') renderInsights();
     try {
       const from7 = CF.addDays(today, -6);
       const last7 = CF.statsBrief(CF.rangeStats(state.entries, from7, today), null, { from: from7, to: today });
@@ -780,10 +811,16 @@
         readOnly: true,
       });
       if (requestId !== state.heroInsightRequestId) return;
+      if (heroInsightStamp() !== stamp) {
+        heroInsightAutoTried = '';
+        setTimeout(() => { if (state.tab === 'log' || state.tab === 'insights') maybeAutoHeroInsight(); }, 0);
+        return;
+      }
       const text = String(result.text || '').trim().replace(/^#+\s*/gm, '').replace(/\s+/g, ' ').slice(0, 160);
       if (!text) throw new Error('AI 未返回内容');
-      state.heroInsight = { date: today, text, updatedAt: new Date().toISOString(), version: HERO_INSIGHT_VERSION };
+      state.heroInsight = { date: today, text, updatedAt: new Date().toISOString(), version: HERO_INSIGHT_VERSION, stamp };
       save();
+      schedulePush();
     } catch (e) {
       if (requestId !== state.heroInsightRequestId) return;
       if (options.manual) toast(`生成今日重点失败：${e?.message || e}`);
@@ -791,6 +828,7 @@
       if (requestId === state.heroInsightRequestId) {
         state.heroInsightBusy = false;
         if (state.tab === 'log') renderHero();
+        if (state.tab === 'insights') renderInsights();
       }
     }
   }
@@ -1837,7 +1875,7 @@
     const ids = CFWidgets.enabledIds(state.settings);
     if (!ids.length) {
       box.innerHTML = `<div class="widget-empty">
-        <span>按需添加专项挂件（例如跑步 / 半马预测）；不添加就不占页面。</span>
+        <span>按需添加专项挂件（例如半马跑步）；不添加就不占页面。</span>
         <button type="button" class="mini-btn" data-widget-manage>去设置添加</button>
       </div>`;
       return;
@@ -1872,7 +1910,7 @@
     const target = data.targetHalfText
       ? `，目标半马 ${data.targetHalfText}（目标配速 ${CF.fmtPace(data.targetPace)}）`
       : '';
-    askAboutCurrentStats(`请结合跑步专项挂件与统计数据给训练建议：当前半马等价预测 ${data.predictedHalfText}（基于 ${data.basis.date} ${data.basis.kind} ${data.basis.km} km，配速 ${CF.fmtPace(data.basis.pace)}）${target}。请说明预测的可信度和限制，并给出未来 4 周的配速区间安排、长距离/节奏/间歇比例、力量配合和风险提醒。`);
+    askAboutCurrentStats(`请结合半马跑步挂件与统计数据给训练建议：当前半马等价预测 ${data.predictedHalfText}（基于 ${data.basis.date} ${data.basis.kind} ${data.basis.km} km，配速 ${CF.fmtPace(data.basis.pace)}）${target}。请说明预测的可信度和限制，并给出未来 4 周的配速区间安排、长距离/节奏/间歇比例、力量配合和风险提醒。`);
   }
 
   // ---------- AI 周报 / 月报 ----------
@@ -1914,7 +1952,7 @@
       },
       目标: state.settings.goalText || '',
       教练长期备忘: state.settings.coachMemory || '',
-      跑步专项: rf.hasData
+      半马跑步挂件: rf.hasData
         ? { 半马等价预测: rf.predictedHalfText, 预测基准: rf.basis, 目标半马: rf.targetHalfText || null }
         : { 说明: rf.reason },
       主要力量成绩: CF.prList(state.entries).slice(0, 8).map((p) => ({
@@ -2463,11 +2501,18 @@
   const round1 = (v) => (Number.isInteger(v) ? String(v) : Number(v).toFixed(1));
 
   // ---------- AI 教练 ----------
-  const COACH_CACHE_KEY = 'crossfit.coach.v2';
+  const COACH_CACHE_KEY = 'crossfit.coach.v3';
+  const COACH_V2_KEY = 'crossfit.coach.v2';
   const COACH_LEGACY_KEY = 'crossfit.coach.v1';
   const COACH_MAX_MESSAGES = 40;
+  const COACH_DEFAULT_MAX = 10;
+  let coachConversations = [];
+  let coachActiveId = '';
+  let coachDeleted = {};
+  let coachLoaded = false;
   let coachMessages = [];
   let coachEffort = 'high';
+  let coachUpdatedAt = '';
   let coachRunning = false;
   let coachAbort = null;
   let coachTimer = null;
@@ -2479,35 +2524,175 @@
     return `${Math.max(1, Math.round((Date.now() - startedAt) / 1000))}s`;
   }
 
-  function loadCoachConversation() {
-    if (coachMessages.length) return;
-    try {
-      const saved = JSON.parse(localStorage.getItem(COACH_CACHE_KEY) || 'null');
-      if (Array.isArray(saved?.messages)) {
-        coachMessages = saved.messages
-          .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && String(m.content || '').trim())
-          .slice(-COACH_MAX_MESSAGES);
-        coachEffort = saved.effort || 'high';
-        return;
-      }
-      const legacy = JSON.parse(localStorage.getItem(COACH_LEGACY_KEY) || 'null');
-      if (legacy?.output) {
-        coachMessages = [];
-        if (legacy.question) coachMessages.push({ role: 'user', content: legacy.question, ts: null });
-        coachMessages.push({ role: 'assistant', content: legacy.output, ts: null });
-      }
-    } catch (_) { /* 缓存损坏时使用空会话 */ }
+  function coachMaxConversations() {
+    const raw = Number(state?.settings?.coachMaxConversations);
+    return Math.min(50, Math.max(1, Number.isFinite(raw) && raw > 0 ? Math.round(raw) : COACH_DEFAULT_MAX));
   }
 
-  function saveCoachConversation() {
+  function coachConversationTitle(messages) {
+    const first = (messages || []).find((m) => m && m.role === 'user' && String(m.content || '').trim());
+    const text = first ? String(first.content).replace(/\s+/g, ' ').trim() : '';
+    if (!text) return '新对话';
+    return text.length > 18 ? `${text.slice(0, 18)}…` : text;
+  }
+
+  function activeCoachConversation() {
+    let conv = coachConversations.find((c) => c.id === coachActiveId);
+    if (!conv && coachConversations.length) {
+      conv = coachConversations[0];
+      coachActiveId = conv.id;
+    }
+    return conv || null;
+  }
+
+  function createCoachConversation(activate = true) {
+    const now = new Date().toISOString();
+    const conv = {
+      id: `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      title: '新对话',
+      messages: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    coachConversations.unshift(conv);
+    if (activate) {
+      coachActiveId = conv.id;
+      coachMessages = conv.messages;
+    }
+    return conv;
+  }
+
+  function ensureCoachConversation() {
+    let conv = activeCoachConversation();
+    if (!conv) conv = createCoachConversation(true);
+    coachActiveId = conv.id;
+    coachMessages = conv.messages;
+    return conv;
+  }
+
+  function trimCoachDeleted() {
+    const keys = Object.keys(coachDeleted || {})
+      .sort((a, b) => (Date.parse(coachDeleted[b]) || 0) - (Date.parse(coachDeleted[a]) || 0))
+      .slice(0, 100);
+    const next = {};
+    keys.forEach((k) => { next[k] = coachDeleted[k]; });
+    coachDeleted = next;
+  }
+
+  function pruneCoachConversations() {
+    const limit = coachMaxConversations();
+    if (coachConversations.length <= limit) return 0;
+    const active = coachConversations.find((c) => c.id === coachActiveId);
+    coachConversations.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+    const kept = coachConversations.slice(0, limit);
+    if (active && !kept.some((c) => c.id === active.id)) {
+      kept[kept.length - 1] = active;
+      kept.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+    }
+    const removed = coachConversations.filter((c) => !kept.includes(c));
+    const now = new Date().toISOString();
+    removed.forEach((c) => { coachDeleted[c.id] = now; });
+    coachConversations = kept;
+    trimCoachDeleted();
+    return removed.length;
+  }
+
+  function loadCoachConversation() {
+    if (coachLoaded) return;
+    coachLoaded = true;
+    try {
+      let normalized = null;
+      const savedV3 = JSON.parse(localStorage.getItem(COACH_CACHE_KEY) || 'null');
+      if (savedV3) normalized = CF.normalizeCoachState(savedV3, COACH_MAX_MESSAGES);
+      if (!normalized) {
+        const savedV2 = JSON.parse(localStorage.getItem(COACH_V2_KEY) || 'null');
+        if (savedV2) normalized = CF.normalizeCoachState(savedV2, COACH_MAX_MESSAGES);
+      }
+      if (!normalized) {
+        const legacy = JSON.parse(localStorage.getItem(COACH_LEGACY_KEY) || 'null');
+        if (legacy?.output) {
+          const messages = [];
+          if (legacy.question) messages.push({ role: 'user', content: legacy.question, ts: null });
+          messages.push({ role: 'assistant', content: legacy.output, ts: null });
+          normalized = CF.normalizeCoachState({ effort: 'high', messages, updatedAt: '' }, COACH_MAX_MESSAGES);
+        }
+      }
+      if (normalized) {
+        coachConversations = normalized.conversations || [];
+        coachDeleted = normalized.deleted || {};
+        coachEffort = normalized.effort || 'high';
+        coachUpdatedAt = normalized.updatedAt || '';
+        coachActiveId = normalized.activeId || coachConversations[0]?.id || '';
+        if (savedV3 || localStorage.getItem(COACH_V2_KEY) || localStorage.getItem(COACH_LEGACY_KEY)) {
+          try {
+            localStorage.removeItem(COACH_V2_KEY);
+            localStorage.removeItem(COACH_LEGACY_KEY);
+          } catch (_) { /* 忽略旧缓存清理失败 */ }
+        }
+      }
+    } catch (_) { /* 缓存损坏时使用空会话 */ }
+    const conv = ensureCoachConversation();
+    coachMessages = conv.messages;
+    saveCoachConversation({ touch: false, render: false });
+  }
+
+  function renderCoachConversations() {
+    const sel = $('#coachConversationSelect');
+    if (!sel) return;
+    const list = coachConversations.slice().sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+    sel.innerHTML = list.map((c) => `<option value="${esc(c.id)}">${esc(c.title || '新对话')}</option>`).join('');
+    if (list.some((c) => c.id === coachActiveId)) sel.value = coachActiveId;
+    const del = $('#btnCoachDelete');
+    const active = activeCoachConversation();
+    if (del) del.disabled = !!coachRunning || !active || !active.messages.length;
+  }
+
+  function saveCoachConversation(options = {}) {
+    const touch = options.touch !== false;
+    if (touch) coachUpdatedAt = new Date().toISOString();
+    let conv = activeCoachConversation();
+    if (!conv && coachMessages.length) conv = ensureCoachConversation();
+    if (conv) {
+      coachMessages = conv.messages;
+      conv.messages = coachMessages;
+      if (touch) conv.updatedAt = coachUpdatedAt;
+      if (!conv.createdAt) conv.createdAt = conv.updatedAt || coachUpdatedAt;
+      conv.title = coachConversationTitle(conv.messages);
+    }
+    coachConversations.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+    pruneCoachConversations();
     try {
       localStorage.setItem(COACH_CACHE_KEY, JSON.stringify({
-        version: 2,
+        version: 3,
         effort: coachEffort,
-        messages: coachMessages.slice(-COACH_MAX_MESSAGES),
-        updatedAt: new Date().toISOString(),
+        activeId: coachActiveId,
+        conversations: coachConversations.map((c) => ({
+          ...c,
+          messages: (c.messages || []).slice(-COACH_MAX_MESSAGES),
+        })),
+        deleted: coachDeleted,
+        updatedAt: coachUpdatedAt || new Date().toISOString(),
       }));
     } catch (_) { /* 存储满不影响当前会话 */ }
+    if (options.render !== false) renderCoachConversations();
+    if (options.push) schedulePush();
+  }
+
+  function switchCoachConversation(id) {
+    if (coachRunning) {
+      toast('回答生成中，请先等待完成或停止');
+      renderCoachConversations();
+      return;
+    }
+    const conv = coachConversations.find((c) => c.id === id);
+    if (!conv) return;
+    coachActiveId = conv.id;
+    coachMessages = conv.messages;
+    saveCoachConversation({ touch: false });
+    setCoachStatus('');
+    renderCoach();
+    renderCoachConversations();
+    $('#aiQuestion')?.focus();
   }
 
   function adviceTimeText(iso) {
@@ -2529,7 +2714,7 @@
       updatedAt: '',
       staleReason: reason,
     };
-    if (state.tab === 'insights') renderInsights();
+    if (state.tab === 'insights') { renderInsights(); maybeAutoHeroInsight(); }
   }
 
   function expireStaleAdvice() {
@@ -2580,22 +2765,22 @@
     })();
 
     const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
-    if (advice.loading) {
-      setText('#adviceHeadline', 'AI 正在结合最新训练、目标和近期数据生成建议…');
-    } else if (advice.error && !advice.aiText) {
-      setText('#adviceHeadline', 'AI 建议生成失败，可重试；近期训练数据仍在下方汇总。');
-    } else if (advice.aiText) {
-      setText('#adviceHeadline', '已根据近期训练记录和当前目标生成今日建议。');
-    } else if (state.prescriptionBusy || state.prescription?.loading) {
-      setText('#adviceHeadline', 'AI 正在结合当前状态生成练前处方…');
-    } else if (state.prescription?.aiText) {
-      setText('#adviceHeadline', '练前处方已生成；保存训练后可继续生成练后分析。');
-    } else if (advice.needConfig || !aiConfigured) {
-      setText('#adviceHeadline', '配置 AI 模型后，可生成练前处方和练后分析。');
+    const heroCached = heroInsightCached();
+    if (state.heroInsightBusy) {
+      setText('#adviceHeadline', '正在结合最近训练生成今日重点…');
+    } else if (heroCached) {
+      setText('#adviceHeadline', heroCached.text);
+    } else if (!aiConfigured) {
+      setText('#adviceHeadline', '配置 AI 模型后，会结合最近 7 天训练生成今日重点。');
     } else {
-      setText('#adviceHeadline', '今日建议还没更新，点击“手动更新”生成。');
+      setText('#adviceHeadline', '今天还没生成今日重点，点击刷新结合最近训练生成。');
     }
-    setText('#adviceUpdated', advice.updatedAt ? `更新于 ${adviceTimeText(advice.updatedAt)}` : '');
+    setText('#adviceUpdated', heroCached?.updatedAt ? `更新于 ${adviceTimeText(heroCached.updatedAt)}` : '');
+    const heroBtn = $('#btnInsightHeroRefresh');
+    if (heroBtn) {
+      heroBtn.disabled = state.heroInsightBusy;
+      heroBtn.textContent = state.heroInsightBusy ? '生成中…' : '刷新';
+    }
     setText('#adviceRange', advice.range?.days ? `近 ${advice.range.days} 天` : '近 28 天');
 
     const ratioLabel = advice.metrics?.baselineReliable ? '急慢性负荷比' : '负荷比（基线不足）';
@@ -2633,7 +2818,7 @@
         } else {
           aiBox.innerHTML = `
             <div class="advice-empty">
-              <span>今日建议还没更新。需要时点击“手动更新”，由 AI 结合最新训练记录生成。</span>
+              <span>还没有生成练后分析。需要时点击“手动更新”，由 AI 结合最新训练记录生成。</span>
               <button class="btn primary" type="button" data-advice-retry>手动更新</button>
             </div>`;
         }
@@ -2881,6 +3066,7 @@
       state.advice.updatedAt = new Date().toISOString();
       state.advice.error = '';
       save();
+      schedulePush();
     } catch (e) {
       if (requestId !== state.adviceRequestId) return;
       state.advice.error = e?.message || String(e);
@@ -2954,6 +3140,7 @@
       state.prescription.updatedAt = new Date().toISOString();
       state.prescription.error = '';
       save();
+      schedulePush();
     } catch (e) {
       if (requestId !== state.prescriptionRequestId) return;
       state.prescription.error = e?.message || String(e);
@@ -2968,28 +3155,16 @@
     }
   }
 
-  function coachSelectedRange() {
-    const to = CF.todayISO();
-    const raw = state.coachDays || 30;
-    if (raw === 'all') {
-      const from = state.entries.reduce((min, e) => (!min || e.date < min ? e.date : min), '');
-      return { from: from || to, to, days: null, all: true };
-    }
-    const days = Number(raw) || 30;
-    return { from: CF.addDays(to, -(days - 1)), to, days, all: false };
-  }
-
   function coachContextOptions(question) {
-    const range = coachSelectedRange();
-    const contextDays = range.all ? 3650 : range.days;
-    const ctx = CF.buildAIContext(state.entries, state.settings, contextDays, question);
-    const agg = CF.rangeStats(state.entries, range.from, range.to);
-    const prevFrom = range.all ? range.from : CF.addDays(range.from, -range.days);
-    const prevTo = range.all ? range.from : CF.addDays(range.from, -1);
-    const prevAgg = range.all ? null : CF.rangeStats(state.entries, prevFrom, prevTo);
-    ctx['用户选择的数据范围'] = {
-      ...CF.statsBrief(agg, prevAgg, { from: range.from, to: range.to }),
-      范围说明: range.all ? '全部历史记录' : `最近 ${range.days} 天；回答应优先使用该范围，除非用户明确追问更早记录。`,
+    const to = CF.todayISO();
+    const days = 30;
+    const from = CF.addDays(to, -(days - 1));
+    const ctx = CF.buildAIContext(state.entries, state.settings, days, question);
+    const agg = CF.rangeStats(state.entries, from, to);
+    const prevAgg = CF.rangeStats(state.entries, CF.addDays(from, -days), CF.addDays(from, -1));
+    ctx['最近30天概览'] = {
+      ...CF.statsBrief(agg, prevAgg, { from, to }),
+      范围说明: '仅作为对话背景的最近 30 天概览；需要更早日期、具体某天或动作明细时，请调用工具查询。',
     };
     if (String(state.settings.coachMemory || '').trim()) {
       ctx['教练长期备忘'] = String(state.settings.coachMemory).trim();
@@ -3409,6 +3584,7 @@ ${question}
     btn.disabled = false;
     btn.textContent = running ? '停止' : '发送';
     if (input) input.disabled = false;
+    renderCoachConversations();
   }
 
   function renderAdvice() {
@@ -3424,6 +3600,7 @@ ${question}
         : '请先在设置中配置模型。';
     }
     renderCoach();
+    renderCoachConversations();
     renderCoachAttachments();
   }
 
@@ -3452,6 +3629,8 @@ ${question}
       $('#aiQuestion')?.focus();
       return;
     }
+
+    ensureCoachConversation();
 
     if (retryUserIndex == null) {
       $('#aiQuestion').value = '';
@@ -3499,7 +3678,7 @@ ${question}
       msg.pending = false;
       Object.assign(msg, extra);
       if (!msg.content) coachMessages.splice(assistantIndex, 1);
-      saveCoachConversation();
+      saveCoachConversation({ push: true });
     };
 
     try {
@@ -3639,7 +3818,7 @@ ${question}
         Number.isFinite(promptTokens) ? `输入 ${promptTokens} tokens` : '',
         cacheText,
       ].filter(Boolean).join(' · ');
-      saveCoachConversation();
+      saveCoachConversation({ push: true });
       updateCoachBubble(assistantIndex, true);
       $('#coachThread')?.querySelectorAll('.coach-bubble')[assistantIndex]?.classList.remove('streaming');
       setCoachStatus(`已完成 · ${coachElapsed(startedAt)}${cacheText ? ` · ${cacheText}` : ''}`, 'good');
@@ -3657,7 +3836,7 @@ ${question}
         if (content.trim()) msg.content = content.trim();
         msg.citations = recall.dates;
       }
-      saveCoachConversation();
+      saveCoachConversation({ push: true });
       renderCoach();
       setCoachStatus(stopped ? '已停止' : `${classified.category}，可重试`, stopped ? '' : 'bad');
       if (!stopped) toast(classified.hint);
@@ -3673,13 +3852,61 @@ ${question}
     }
   }
 
-  function resetCoachConversation() {
-    if (coachRunning) coachAbort?.abort();
-    coachMessages = [];
-    localStorage.removeItem(COACH_CACHE_KEY);
+  function newCoachConversation() {
+    if (coachRunning) {
+      toast('回答生成中，请先等待完成或停止');
+      return;
+    }
+    createCoachConversation(true);
+    coachUpdatedAt = new Date().toISOString();
+    saveCoachConversation({ touch: false });
     setCoachStatus('');
     renderCoach();
     $('#aiQuestion')?.focus();
+  }
+
+  function deleteCoachConversation() {
+    if (coachRunning) {
+      toast('回答生成中，请先等待完成或停止');
+      return;
+    }
+    const conv = activeCoachConversation();
+    if (!conv) return;
+    const removed = {
+      id: conv.id,
+      title: conv.title,
+      messages: conv.messages,
+      createdAt: conv.createdAt,
+      updatedAt: conv.updatedAt,
+    };
+    const deletedAt = new Date().toISOString();
+    coachConversations = coachConversations.filter((c) => c.id !== conv.id);
+    coachDeleted[conv.id] = deletedAt;
+    coachUpdatedAt = deletedAt;
+    trimCoachDeleted();
+    if (coachConversations.length) {
+      const next = coachConversations.slice().sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))[0];
+      coachActiveId = next.id;
+      coachMessages = next.messages;
+    } else {
+      createCoachConversation(true);
+    }
+    saveCoachConversation({ touch: false, push: true });
+    setCoachStatus('');
+    renderCoach();
+    showUndo('已删除对话', () => {
+      if (!coachConversations.some((c) => c.id === removed.id)) {
+        removed.updatedAt = new Date().toISOString();
+        coachConversations.unshift(removed);
+      }
+      delete coachDeleted[removed.id];
+      coachActiveId = removed.id;
+      coachMessages = removed.messages;
+      coachUpdatedAt = new Date().toISOString();
+      saveCoachConversation({ touch: false, push: true });
+      renderCoach();
+      toast('已恢复对话');
+    });
   }
 
   function proposalSnapshot() {
@@ -3910,7 +4137,7 @@ ${question}
       const pending = list.filter((p) => (p.status || 'pending') === 'pending');
       if (!pending.length) return;
       pending.forEach((p) => { p.status = 'cancelled'; });
-      saveCoachConversation();
+      saveCoachConversation({ push: true });
       renderCoach();
       toast(`已取消 ${pending.length} 项修改，未修改数据`);
       return;
@@ -3930,7 +4157,7 @@ ${question}
         p.status = 'confirmed';
         p.appliedAt = appliedAt;
       });
-      saveCoachConversation();
+      saveCoachConversation({ push: true });
       renderCoach();
       toast(res.message || '已应用修改');
       return;
@@ -3940,7 +4167,7 @@ ${question}
     if (action === 'cancel') {
       if (proposal.status !== 'pending') return;
       proposal.status = 'cancelled';
-      saveCoachConversation();
+      saveCoachConversation({ push: true });
       renderCoach();
       toast('已取消，未修改数据');
       return;
@@ -3955,7 +4182,7 @@ ${question}
     }
     proposal.status = 'confirmed';
     proposal.appliedAt = new Date().toISOString();
-    saveCoachConversation();
+    saveCoachConversation({ push: true });
     renderCoach();
     toast(res.message || '已应用修改');
   }
@@ -3989,7 +4216,7 @@ ${question}
 
     if (action === 'feedback') {
       msg.feedback = btn.dataset.value;
-      saveCoachConversation();
+      saveCoachConversation({ push: true });
       renderCoach();
       toast(btn.dataset.value === 'up' ? '已记录：这条回答有帮助' : '已记录：后续会优先补充依据和可执行细节');
       return;
@@ -4001,7 +4228,7 @@ ${question}
       input.value = msg.content || '';
       autoGrowCoachInput();
       coachMessages.splice(index);
-      saveCoachConversation();
+      saveCoachConversation({ push: true });
       renderCoach();
       input.focus();
       return;
@@ -4012,7 +4239,7 @@ ${question}
       while (userIndex >= 0 && coachMessages[userIndex]?.role !== 'user') userIndex -= 1;
       if (userIndex < 0) return;
       coachMessages.splice(index, 1);
-      saveCoachConversation();
+      saveCoachConversation({ push: true });
       renderCoach();
       await sendCoachMessage(null, { retryUserIndex: userIndex });
     }
@@ -4149,6 +4376,7 @@ ${question}
     $('#aiBase').value = c.base || '';
     $('#aiModel').value = c.model || '';
     $('#aiKey').value = c.apiKey || '';
+    if ($('#coachMaxConversations')) $('#coachMaxConversations').value = Number(s.coachMaxConversations) || 10;
     $('#aiProxy').checked = c.useProxy !== false;
     $('#aiHint').textContent = p.hint || '';
     $('#aiCap').textContent = !c.model ? '未配置' : (c.preset === 'custom' || p.canVision !== false ? '支持读图' : '仅文本');
@@ -4184,6 +4412,8 @@ ${question}
       apiKey: $('#aiKey').value.trim(),
       useProxy: $('#aiProxy').checked,
     };
+    const maxConv = $('#coachMaxConversations');
+    if (maxConv) state.settings.coachMaxConversations = Math.min(50, Math.max(1, Math.round(Number(maxConv.value) || 10)));
     save();
   }
 
@@ -4976,22 +5206,15 @@ ${question}
       saveCoachConversation();
       renderAdvice();
     });
-    $('#btnCoachReset')?.addEventListener('click', resetCoachConversation);
+    $('#btnCoachReset')?.addEventListener('click', newCoachConversation);
+    $('#btnCoachDelete')?.addEventListener('click', deleteCoachConversation);
+    $('#coachConversationSelect')?.addEventListener('change', (ev) => {
+      switchCoachConversation(ev.target.value);
+    });
     $('#coachChips')?.addEventListener('click', (ev) => {
       const chip = ev.target.closest('.chip-btn[data-q]');
       if (!chip || coachRunning) return;
       sendCoachMessage(chip.dataset.q);
-    });
-    const initialCoachDays = state.coachDays || 30;
-    $$('#coachRangeChips [data-coach-days]').forEach((btn) => {
-      const value = btn.dataset.coachDays === 'all' ? 'all' : Number(btn.dataset.coachDays);
-      btn.classList.toggle('active', value === initialCoachDays);
-    });
-    $('#coachRangeChips')?.addEventListener('click', (ev) => {
-      const btn = ev.target.closest('[data-coach-days]');
-      if (!btn) return;
-      state.coachDays = btn.dataset.coachDays === 'all' ? 'all' : Number(btn.dataset.coachDays);
-      $$('#coachRangeChips [data-coach-days]').forEach((x) => x.classList.toggle('active', x === btn));
     });
     $('#goalChips')?.addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-goal-example]');
@@ -5020,6 +5243,11 @@ ${question}
       save();
       refreshAdvice({ reason: 'goal', force: true, manual: true, preserveText: false });
       void generateHeroInsight({ force: true });
+    });
+    $('#btnInsightHeroRefresh')?.addEventListener('click', () => {
+      syncGoalInputs();
+      save();
+      void generateHeroInsight({ manual: true, force: true });
     });
     $('#btnRefreshAdvice')?.addEventListener('click', () => {
       syncGoalInputs();
@@ -5066,6 +5294,18 @@ ${question}
       renderSettings();
     };
     ['aiBase', 'aiModel', 'aiKey', 'aiProxy'].forEach((id) => { $(`#${id}`).onchange = persistSettings; });
+    $('#coachMaxConversations')?.addEventListener('change', () => {
+      persistSettings();
+      loadCoachConversation();
+      const removed = pruneCoachConversations();
+      if (removed) {
+        coachUpdatedAt = new Date().toISOString();
+        saveCoachConversation({ touch: false, push: true });
+        renderCoach();
+      } else {
+        saveCoachConversation({ touch: false });
+      }
+    });
 
 
     ['syncOwner', 'syncRepo', 'syncBranch', 'syncPath', 'syncToken', 'syncProxy', 'syncAutoPull', 'syncAutoPush'].forEach((id) => { $(`#${id}`).onchange = persistSettings; });
@@ -6957,14 +7197,188 @@ ${question}
     if (push) push.textContent = busy && mode === 'push' ? '提交中…' : '提交';
   }
 
+  function aiStatePath() {
+    const raw = String((state.settings.sync && state.settings.sync.path) || 'data/workouts').trim().replace(/^\/+|\/+$/g, '');
+    const root = raw.replace(/\/?workouts$/i, '') || 'data';
+    return `${root}/ai/state.json`;
+  }
+
+  function exportAiState() {
+    const payload = { schema: 1, heroInsight: null, advice: null, prescription: null };
+    if (state.heroInsight && state.heroInsight.text) {
+      payload.heroInsight = {
+        date: state.heroInsight.date || '',
+        text: String(state.heroInsight.text),
+        updatedAt: state.heroInsight.updatedAt || '',
+        version: Number(state.heroInsight.version) || 0,
+        stamp: String(state.heroInsight.stamp || ''),
+      };
+    }
+    if (state.advice && String(state.advice.aiText || '').trim()) {
+      payload.advice = {
+        aiText: String(state.advice.aiText),
+        usedAgent: !!state.advice.usedAgent,
+        updatedAt: state.advice.updatedAt || '',
+        goal: state.advice.goal || state.settings.goalText || '',
+      };
+    }
+    if (state.prescription && String(state.prescription.aiText || '').trim()) {
+      payload.prescription = {
+        date: state.prescription.date || '',
+        minutes: Number(state.prescription.minutes) || Number(state.settings.prescriptionMinutes) || 45,
+        aiText: String(state.prescription.aiText),
+        usedAgent: !!state.prescription.usedAgent,
+        updatedAt: state.prescription.updatedAt || '',
+        goal: state.prescription.goal || state.settings.goalText || '',
+      };
+    }
+    const coach = CF.normalizeCoachState(
+      { effort: coachEffort, activeId: coachActiveId, conversations: coachConversations, deleted: coachDeleted, updatedAt: coachUpdatedAt },
+      COACH_MAX_MESSAGES
+    );
+    if (coach) {
+      const convs = (coach.conversations || []).filter((c) => c.messages && c.messages.length);
+      const deleted = coach.deleted || {};
+      if (convs.length || Object.keys(deleted).length) {
+        payload.coach = {
+          ...coach,
+          conversations: convs,
+          activeId: convs.some((c) => c.id === coach.activeId) ? coach.activeId : (convs[0]?.id || ''),
+        };
+      }
+    }
+    return payload;
+  }
+
+  function aiStateNeedsPush() {
+    const payload = exportAiState();
+    const empty = !payload.heroInsight && !payload.advice && !payload.prescription
+      && !(payload.coach && payload.coach.conversations && payload.coach.conversations.length);
+    if (empty && !state.aiRemoteSha) return false;
+    return state.aiRemoteCanon !== canon(JSON.stringify(payload, null, 1));
+  }
+
+  function applyMergedAiState(merged) {
+    if (!merged) return false;
+    const today = CF.todayISO();
+    let changed = false;
+
+    const h = merged.heroInsight;
+    if (h && h.text && h.date === today) {
+      const cur = state.heroInsight;
+      const next = {
+        date: h.date,
+        text: String(h.text),
+        updatedAt: h.updatedAt || '',
+        version: Number(h.version) || 0,
+        stamp: String(h.stamp || ''),
+      };
+      if (!cur || cur.text !== next.text || cur.updatedAt !== next.updatedAt
+        || cur.version !== next.version || cur.stamp !== next.stamp) {
+        state.heroInsight = next;
+        changed = true;
+      }
+    }
+
+    const a = merged.advice;
+    if (a && String(a.aiText || '').trim() && a.updatedAt && CF.toLocalDateISO(a.updatedAt) === today) {
+      const cur = state.advice;
+      if (!cur || cur.aiText !== a.aiText || cur.updatedAt !== a.updatedAt) {
+        const report = cur || CF.adviceMetrics(state.entries, state.settings);
+        state.advice = {
+          ...report,
+          goal: state.settings.goalText || '',
+          loading: false,
+          error: '',
+          needConfig: false,
+          aiText: String(a.aiText),
+          usedAgent: !!a.usedAgent,
+          updatedAt: a.updatedAt,
+          staleReason: '',
+        };
+        changed = true;
+      }
+    }
+
+    const p = merged.prescription;
+    if (p && String(p.aiText || '').trim()) {
+      const cur = state.prescription;
+      if (!cur || cur.aiText !== p.aiText || cur.updatedAt !== p.updatedAt || cur.date !== p.date) {
+        state.prescription = {
+          date: p.date || today,
+          minutes: Number(p.minutes) || Number(state.settings.prescriptionMinutes) || 45,
+          goal: state.settings.goalText || '',
+          loading: false,
+          error: '',
+          needConfig: false,
+          aiText: String(p.aiText),
+          usedAgent: !!p.usedAgent,
+          updatedAt: p.updatedAt || '',
+        };
+        changed = true;
+      }
+    }
+
+    const c = merged.coach;
+    if (c && typeof c === 'object' && !coachRunning) {
+      const next = CF.normalizeCoachState(c, COACH_MAX_MESSAGES);
+      if (next) {
+        const curSig = JSON.stringify({
+          effort: coachEffort,
+          activeId: coachActiveId,
+          conversations: coachConversations,
+          deleted: coachDeleted,
+          updatedAt: coachUpdatedAt,
+        });
+        const nextSig = JSON.stringify({
+          effort: next.effort,
+          activeId: next.activeId,
+          conversations: next.conversations,
+          deleted: next.deleted,
+          updatedAt: next.updatedAt,
+        });
+        if (curSig !== nextSig) {
+          coachConversations = next.conversations || [];
+          coachDeleted = next.deleted || {};
+          coachEffort = next.effort || 'high';
+          coachUpdatedAt = next.updatedAt || '';
+          coachActiveId = next.activeId || coachConversations[0]?.id || '';
+          if (!coachConversations.length) {
+            createCoachConversation(true);
+          } else {
+            const active = coachConversations.find((x) => x.id === coachActiveId) || coachConversations[0];
+            coachActiveId = active.id;
+            coachMessages = active.messages;
+          }
+          saveCoachConversation({ touch: false });
+          renderCoach();
+          renderCoachConversations();
+          const effortEl = $('#coachEffort');
+          if (effortEl) effortEl.value = coachEffort;
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+
   function applyMerged(merged) {
+    const prevStamp = heroInsightStamp();
     state.entries = merged.entries.map(normalizeEntry);
     state.tombs = merged.tombstones || {};
+    const nextStamp = heroInsightStamp();
+    if (prevStamp !== nextStamp) {
+      state.heroInsightRequestId += 1;
+      state.heroInsightBusy = false;
+      if (!state.heroInsight || state.heroInsight.stamp !== nextStamp) state.heroInsight = null;
+    }
     save();
     renderHero();
     renderEntryList();
     renderSettings();
     hydrateImages($('#view-log'));
+    if (state.tab === 'insights') renderInsights();
+    if (prevStamp !== nextStamp && (state.tab === 'log' || state.tab === 'insights')) maybeAutoHeroInsight();
   }
 
   /* 批量读取远端变更日文件，并与当前内存数据合并。拉取和推送前合并共用。 */
@@ -7020,6 +7434,27 @@ ${question}
           state.idxHash[tombPath] = hashStr(tombCanon);
         }
       }
+    }
+
+    const aiPath = aiStatePath();
+    const aiSha = treeSha[aiPath] || '';
+    if (aiSha && aiSha !== state.aiRemoteSha) {
+      const aiFiles = await CFSync.dayGetMany(cfg, [{ path: aiPath, sha: aiSha }], { chunkSize: 1 });
+      const aiGot = aiFiles[0];
+      if (aiGot && aiGot.text) {
+        try {
+          const remoteAi = JSON.parse(aiGot.text);
+          if (remoteAi && typeof remoteAi === 'object') {
+            const mergedAi = CF.mergeAiState(exportAiState(), remoteAi);
+            applyMergedAiState(mergedAi);
+            state.aiRemoteSha = aiGot.sha || aiSha;
+            state.aiRemoteCanon = canon(aiGot.text);
+          }
+        } catch (e) { /* AI 内容文件损坏时不阻塞训练记录同步 */ }
+      }
+    } else if (!aiSha && state.aiRemoteSha) {
+      state.aiRemoteSha = '';
+      state.aiRemoteCanon = '';
     }
 
     if (remoteEntries.length || Object.keys(remoteTombstones || {}).length) {
@@ -7153,6 +7588,7 @@ ${question}
       };
       state.remoteDiagnostics = null;
       save();
+      if (syncCfg().autoPush && aiStateNeedsPush()) schedulePush();
 
       const msg = paths.length
         ? (pending.length
@@ -7185,6 +7621,10 @@ ${question}
       if (!silent) hideSyncProgress();
       renderSyncDoctor();
       drainAutoPush();
+      if (!initialSyncSettled) {
+        initialSyncSettled = true;
+        if (state.tab === 'log' || state.tab === 'insights') maybeAutoHeroInsight();
+      }
     }
   }
 
@@ -7460,13 +7900,25 @@ ${question}
         }
       }
 
+      const aiPath = aiStatePath();
+      const aiPayload = exportAiState();
+      const aiEmpty = !aiPayload.heroInsight && !aiPayload.advice && !aiPayload.prescription
+        && !(aiPayload.coach && aiPayload.coach.conversations && aiPayload.coach.conversations.length);
+      const aiText = JSON.stringify(aiPayload, null, 1);
+      const aiCanon = canon(aiText);
+      let aiOp = null;
+      if ((!aiEmpty || state.aiRemoteSha) && state.aiRemoteCanon !== aiCanon) {
+        aiOp = { path: aiPath, text: aiText, canon: aiCanon };
+        treeItems.push({ path: aiPath, mode: '100644', type: 'blob', content: aiText });
+      }
+
       let committedBlobShas = {};
       if (treeItems.length) {
         if (!silent) {
           syncStatus(`正在创建一个提交，包含 ${treeItems.length} 个文件变更…`);
           setSyncProgress(0.96, '创建 GitHub 提交…');
         }
-        const message = `同步训练数据：${dayOps.length} 天${deleteOps.length ? `，删除 ${deleteOps.length} 天` : ''}${indexOps.length ? `，索引 ${indexOps.length} 个` : ''}`;
+        const message = `同步训练数据：${dayOps.length} 天${deleteOps.length ? `，删除 ${deleteOps.length} 天` : ''}${indexOps.length ? `，索引 ${indexOps.length} 个` : ''}${aiOp ? '，AI 内容 1 个' : ''}`;
         const committed = await CFSync.commitTree(cfg, {
           message,
           entries: treeItems,
@@ -7499,6 +7951,10 @@ ${question}
         state.idxCanon[tombPath] = tombOp.canon;
         state.idxSha[tombPath] = committedBlobShas[tombPath] || state.idxSha[tombPath] || null;
       }
+      if (aiOp) {
+        state.aiRemoteSha = committedBlobShas[aiOp.path] || state.aiRemoteSha || null;
+        state.aiRemoteCanon = aiOp.canon;
+      }
 
       const c = syncCfg();
       c.lastPushAt = new Date().toISOString();
@@ -7508,6 +7964,7 @@ ${question}
         images: uploadedImageCount,
         deletes: deleteOps.length,
         indexes: indexOps.length,
+        ai: aiOp ? 1 : 0,
       };
       state.remoteDiagnostics = null;
       if (lastCommit) c.lastSha = lastCommit;
@@ -7516,7 +7973,8 @@ ${question}
       const parts = [`提交 ${dayOps.length} 天`];
       if (deleteOps.length) parts.push(`删除 ${deleteOps.length} 天`);
       if (indexOps.length) parts.push(`更新索引 ${indexOps.length} 个`);
-      if (!dayOps.length && !deleteOps.length && !indexOps.length) parts.push('无变化');
+      if (aiOp) parts.push('同步 AI 内容 1 个');
+      if (!dayOps.length && !deleteOps.length && !indexOps.length && !aiOp) parts.push('无变化');
       const msg = `${parts.join(' · ')}${lastCommit ? ` · commit ${lastCommit}` : ''}`;
       syncStatus(msg, 'good');
       if (!silent) {
@@ -7744,9 +8202,14 @@ ${question}
     $('#exList').innerHTML = CF.EXERCISES.map((e) => `<option value="${e.n}"></option>`).join('');
     renderDraft();
     if (window.CFSync && !APK_MODE && location.protocol.startsWith('http')) window.CFSync.proxyBase = location.origin;
+    if (syncReadable() && syncCfg().autoPull) {
+      initialSyncSettled = false;
+      setTimeout(() => doPull(true), 700);
+    } else {
+      initialSyncSettled = true;
+    }
     switchTab('log');
     if (window.CFUpdate) setTimeout(() => window.CFUpdate.maybeAutoCheck(), 1200);
-    if (syncReadable() && syncCfg().autoPull) setTimeout(() => doPull(true), 700);
     window.addEventListener('resize', debounce(() => { if (state.tab === 'stats') renderStats(); }, 250));
     window.addEventListener('resize', syncCoachViewport);
     window.visualViewport?.addEventListener('resize', syncCoachViewport);

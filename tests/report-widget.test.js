@@ -52,9 +52,9 @@ test('runningFocus 没有 3 km 记录时返回可读提示', () => {
   assert.ok(empty.reason);
 });
 
-test('挂件注册表默认不启用跑步专项，可按需添加并渲染', () => {
+test('挂件注册表默认不启用半马跑步，可按需添加并渲染', () => {
   const list = CFWidgets.list();
-  assert.ok(list.some((w) => w.id === 'running-focus'));
+  assert.ok(list.some((w) => w.id === 'running-focus' && w.name === '半马跑步'));
   assert.deepEqual(CFWidgets.enabledIds({ widgets: [] }), []);
   assert.deepEqual(CFWidgets.enabledIds({ widgets: ['running-focus'] }), ['running-focus']);
   const html = CFWidgets.render('running-focus', {
