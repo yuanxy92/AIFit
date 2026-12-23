@@ -618,7 +618,8 @@
     const hasStrength = (entry.strength || []).length > 0;
     if (!strengthSec && hasStrength) {
       const noteText = (entry.notes || []).join('\n');
-      const timeline = noteText.match(/力量训练记录[\s\S]{0,320}?时间轴约?\s*(\d+(?:\.\d+)?)\s*分钟/);
+      const timeline = noteText.match(/力量训练记录[\s\S]{0,320}?时间轴约?\s*(\d+(?:\.\d+)?)\s*分钟/)
+        || noteText.match(/力量训练时长[^\n。]{0,80}?约?\s*(\d+(?:\.\d+)?)\s*分钟/);
       if (timeline) {
         strengthSec = Math.round(Number(timeline[1]) * 60);
         strengthSecEstimated = true;
@@ -642,7 +643,7 @@
       from, to, days: diffDays(to, from) + 1,
       sessions: 0, strengthSessions: 0, cardioSessions: 0,
       tonnage: 0, sets: 0, reps: 0,
-      strengthSec: 0, strengthEstimatedSec: 0, cardioSec: 0, totalSec: 0, cardioKm: 0,
+      strengthSec: 0, strengthEstimatedSec: 0, strengthTimedSessions: 0, cardioSec: 0, totalSec: 0, cardioKm: 0,
       kcal: 0, elevationGainM: 0, hrMax: null, hrMin: null, bestPaceSec: null,
       hrWeighted: 0, hrWeight: 0,
       groups: {}, kinds: {}, entries: list,
@@ -651,6 +652,7 @@
       const s = CF.entryStats(e);
       if (s.hasStrength || s.hasCardio) agg.sessions += 1;
       if (s.hasStrength) agg.strengthSessions += 1;
+      if (s.hasStrength && s.strengthSec > 0) agg.strengthTimedSessions += 1;
       if (s.hasCardio) agg.cardioSessions += 1;
       agg.tonnage += s.tonnage;
       agg.sets += s.sets;
@@ -1410,10 +1412,12 @@
 
   CF.trainingEntryBrief = function (e) {
     const dayStats = CF.entryStats(e);
+    const hasStrength = (e.strength || []).length > 0;
     return {
       日期: e.date,
       力量分钟: dayStats.strengthSec ? Math.round(dayStats.strengthSec / 60) : null,
       力量时长为截图估算: dayStats.strengthSecEstimated || undefined,
+      ...(hasStrength && !dayStats.strengthSec ? { 力量时长未记录: true } : {}),
       力量: (e.strength || []).map((s) => ({
         动作: s.exercise,
         组次: (s.items || []).map((i) => CF.formatSetBrief(i, s.exercise)),
@@ -1442,9 +1446,23 @@
     };
   };
 
+  function strengthDurationMeta(agg) {
+    const sessions = Number(agg && agg.strengthSessions) || 0;
+    const timed = Math.max(0, Number(agg && agg.strengthTimedSessions) || 0);
+    const missing = Math.max(0, sessions - timed);
+    const totalMin = Math.round(((agg && agg.strengthSec) || 0) / 60);
+    if (!sessions) return { timed, missing: 0, incomplete: false, note: '', totalMin };
+    if (!missing) return { timed, missing: 0, incomplete: false, note: '', totalMin };
+    const note = !timed
+      ? `${sessions} 次力量训练均未记录时长，不能把 0 当作实际训练时长`
+      : `仅 ${timed}/${sessions} 次力量训练记录了时长（已记录合计约 ${totalMin} 分钟），另有 ${missing} 次未记录；不能把 ${totalMin} 分钟当作力量训练总时长`;
+    return { timed, missing, incomplete: true, note, totalMin };
+  }
+
   CF.statsBrief = function (agg, prevAgg, range) {
     if (!agg) return null;
     const pct = (cur, prev) => (prev ? Math.round(((cur - prev) / prev) * 100) : null);
+    const strengthDur = strengthDurationMeta(agg);
     return {
       区间: range ? `${range.from} ~ ${range.to}` : `${agg.from} ~ ${agg.to}`,
       天数: agg.days,
@@ -1453,7 +1471,14 @@
       有氧训练天数: agg.cardioSessions,
       周均次数: agg.sessionsPerWeek,
       总分钟: Math.round(agg.totalSec / 60),
-      力量分钟: Math.round(agg.strengthSec / 60),
+      力量分钟: strengthDur.incomplete ? null : strengthDur.totalMin,
+      已记录力量分钟: strengthDur.totalMin,
+      力量时长已记录次数: strengthDur.timed,
+      ...(strengthDur.incomplete ? {
+        力量时长不完整: true,
+        力量时长缺失次数: strengthDur.missing,
+        力量时长说明: strengthDur.note,
+      } : {}),
       有氧分钟: Math.round(agg.cardioSec / 60),
       力量容量kg: Math.round(agg.tonnage),
       力量组数: agg.sets,
@@ -1545,14 +1570,19 @@
         .sort((a, b) => (a.date < b.date ? -1 : 1));
     }
 
-    return {
+    const sd = strengthDurationMeta(cur);
+      return {
       概况: {
         统计区间: `${from} ~ ${today}`,
         训练次数: cur.sessions,
+        力量训练天数: cur.strengthSessions,
         周均次数: cur.sessionsPerWeek,
         力量容量kg: Math.round(cur.tonnage),
         力量组数: cur.sets,
-        力量分钟: Math.round(cur.strengthSec / 60),
+        力量分钟: sd.incomplete ? null : Math.round(cur.strengthSec / 60),
+        已记录力量分钟: Math.round(cur.strengthSec / 60),
+        力量时长已记录次数: sd.timed,
+        ...(sd.incomplete ? { 力量时长不完整: true, 力量时长缺失次数: sd.missing, 力量时长说明: sd.note } : {}),
         总训练分钟: Math.round(cur.totalSec / 60),
         有氧分钟: Math.round(cur.cardioSec / 60),
         有氧公里: round(cur.cardioKm, 1),

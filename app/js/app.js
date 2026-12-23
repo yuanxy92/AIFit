@@ -18,6 +18,7 @@
   };
 
   const STORAGE_KEY = 'crossfit.app.data.v1';
+  const HERO_INSIGHT_VERSION = 2;
   const ACCENT_THEMES = ['green', 'blue', 'orange', 'purple', 'pink'];
   const PALETTE_THEMES = [
     { id: 'sand', accent: 'orange' },
@@ -140,7 +141,12 @@
           ? { ...data.advice, loading: false, error: '' }
           : null;
         state.heroInsight = data.heroInsight && typeof data.heroInsight === 'object' && data.heroInsight.text
-          ? { date: data.heroInsight.date || '', text: String(data.heroInsight.text), updatedAt: data.heroInsight.updatedAt || '' }
+          ? {
+            date: data.heroInsight.date || '',
+            text: String(data.heroInsight.text),
+            updatedAt: data.heroInsight.updatedAt || '',
+            version: Number(data.heroInsight.version) || 0,
+          }
           : null;
         state.prescription = data.prescription && typeof data.prescription === 'object'
           ? { ...data.prescription, loading: false, error: '' }
@@ -674,7 +680,7 @@
 
   function heroInsightCardHTML() {
     const today = CF.todayISO();
-    const cached = state.heroInsight && state.heroInsight.date === today && state.heroInsight.text ? state.heroInsight : null;
+    const cached = state.heroInsight && state.heroInsight.date === today && state.heroInsight.version === HERO_INSIGHT_VERSION && state.heroInsight.text ? state.heroInsight : null;
     const cfg = aiCfg();
     const configured = !!(cfg.apiKey && cfg.model);
     let body = '';
@@ -710,14 +716,15 @@
 1. 只写 1 句话，不超过 60 个汉字，必须引用输入中的真实数据或明确事实，不要编造。
 2. 优先指出今天最值得做的一件事（练什么、练多久或休息/恢复），可带一个关键理由。
 3. 不要使用标题、列表、表情符号、Markdown 或“作为 AI”等措辞。
-4. 如果数据不足以判断，就给出最稳妥的通用建议并说明依据来自最近记录。`;
+4. 如果数据不足以判断，就给出最稳妥的通用建议并说明依据来自最近记录。
+5. 力量训练时长通常只记录了部分日期：若出现“力量时长不完整”或有力量记录标为“力量时长未记录”，禁止把“已记录力量分钟”说成近 7 天力量训练总时长，也不要据此说练得少；应改用力量训练天数、组数或容量，并说明已记录时长的覆盖次数。`;
   }
 
   let heroInsightAutoTried = '';
   function maybeAutoHeroInsight() {
     const today = CF.todayISO();
     if (state.heroInsightBusy) return;
-    if (state.heroInsight && state.heroInsight.date === today && state.heroInsight.text) return;
+    if (state.heroInsight && state.heroInsight.date === today && state.heroInsight.version === HERO_INSIGHT_VERSION && state.heroInsight.text) return;
     if (heroInsightAutoTried === today) return;
     const cfg = aiCfg();
     if (!cfg.apiKey || !cfg.model) return;
@@ -740,12 +747,28 @@
     state.heroInsightBusy = true;
     if (state.tab === 'log') renderHero();
     try {
-      const last7 = CF.statsBrief(CF.rangeStats(state.entries, CF.addDays(today, -6), today), null, { from: CF.addDays(today, -6), to: today });
+      const from7 = CF.addDays(today, -6);
+      const last7 = CF.statsBrief(CF.rangeStats(state.entries, from7, today), null, { from: from7, to: today });
+      const strengthDays7 = state.entries
+        .filter((e) => !e.deletedAt && e.date >= from7 && e.date <= today && (e.strength || []).length)
+        .sort((a, b) => (a.date < b.date ? -1 : 1))
+        .map((e) => {
+          const st = CF.entryStats(e);
+          return {
+            日期: e.date,
+            力量分钟: st.strengthSec ? Math.round(st.strengthSec / 60) : null,
+            时长来源: !st.strengthSec ? '未记录' : (st.strengthSecEstimated ? '截图估算' : '记录'),
+            动作数: e.strength.length,
+            组数: st.sets,
+            容量kg: Math.round(st.tonnage),
+          };
+        });
       const context = {
         当前日期: today,
         用户目标: state.settings.goalText || '',
         教练长期备忘: state.settings.coachMemory || '',
         最近7天统计: last7,
+        最近7天力量训练明细: strengthDays7,
         今日记录: state.entries.filter((e) => !e.deletedAt && e.date === today).map((e) => CF.trainingEntryBrief(e)),
       };
       const result = await runWithAgentOrChat(cfg, {
@@ -759,7 +782,7 @@
       if (requestId !== state.heroInsightRequestId) return;
       const text = String(result.text || '').trim().replace(/^#+\s*/gm, '').replace(/\s+/g, ' ').slice(0, 160);
       if (!text) throw new Error('AI 未返回内容');
-      state.heroInsight = { date: today, text, updatedAt: new Date().toISOString() };
+      state.heroInsight = { date: today, text, updatedAt: new Date().toISOString(), version: HERO_INSIGHT_VERSION };
       save();
     } catch (e) {
       if (requestId !== state.heroInsightRequestId) return;
@@ -1909,7 +1932,7 @@
     return `你是 AIFit 的训练复盘教练。请根据用户提供的周期事实 JSON，写一份可直接归档的中文 Markdown 训练周报或月报。
 
 要求：
-1. 严格引用 JSON 中的真实日期、训练次数、时长、容量、配速、心率、负荷比和记录内容；没有的数据不要编造，数据不足时明确说明。
+1. 严格引用 JSON 中的真实日期、训练次数、时长、容量、配速、心率、负荷比和记录内容；没有的数据不要编造，数据不足时明确说明。若出现“力量时长不完整”，不要把“已记录力量分钟”当作力量训练总时长，应注明已记录时长覆盖的次数或改用力量训练天数、组数、容量。
 2. 固定结构：一级标题（使用“周期.标题”）、## 概况、## 亮点、## 风险与不足、## 下周期建议。
 3. 下周期建议给 3–5 条，具体到频率、动作/距离、强度或恢复安排，避免空泛口号。
 4. 周报 500–800 字，月报 700–1000 字。不做医疗诊断；疼痛、胸闷、眩晕等情况建议停止训练并咨询专业人士。

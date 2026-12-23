@@ -64,3 +64,57 @@ test('训练附件摘要保留新增有氧指标且不包含图片二进制信�
   assert.equal(brief.图片数, 1);
   assert.equal(JSON.stringify(brief).includes('data:image'), false);
 });
+
+test('力量时长仅部分记录时明确标记不完整，不把已记录分钟当成总时长', () => {
+  const entries = [
+    { date: '2026-12-18', strength: [{ exercise: '前蹲', items: [{ weight: 40, reps: 5, sets: 3 }] }], cardio: [] },
+    { date: '2026-12-19', strength: [{ exercise: '卧推', items: [{ weight: 75, reps: 5, sets: 3 }] }], cardio: [] },
+    { date: '2026-12-21', strengthSec: 2400, strength: [{ exercise: '卧推', items: [{ weight: 60, reps: 8, sets: 4 }] }], cardio: [] },
+  ];
+
+  const agg = CF.rangeStats(entries, '2026-12-17', '2026-12-23');
+  assert.equal(agg.strengthSessions, 3);
+  assert.equal(agg.strengthTimedSessions, 1);
+
+  const brief = CF.statsBrief(agg, null, { from: '2026-12-17', to: '2026-12-23' });
+  assert.equal(brief.力量训练天数, 3);
+  assert.equal(brief.力量分钟, null);
+  assert.equal(brief.已记录力量分钟, 40);
+  assert.equal(brief.力量时长已记录次数, 1);
+  assert.equal(brief.力量时长缺失次数, 2);
+  assert.equal(brief.力量时长不完整, true);
+  assert.match(brief.力量时长说明, /1\/3/);
+  assert.match(brief.力量时长说明, /不能把 40 分钟当作力量训练总时长/);
+
+  assert.equal(CF.trainingEntryBrief(entries[0]).力量时长未记录, true);
+  assert.equal(CF.trainingEntryBrief(entries[2]).力量时长未记录, undefined);
+});
+
+test('力量时长全部记录或全部缺失时给出对应口径', () => {
+  const complete = [{ date: '2026-12-21', strengthSec: 2400, strength: [{ exercise: '卧推', items: [{ weight: 60, reps: 8, sets: 4 }] }] }];
+  const completeBrief = CF.statsBrief(CF.rangeStats(complete, '2026-12-21', '2026-12-21'), null, { from: '2026-12-21', to: '2026-12-21' });
+  assert.equal(completeBrief.力量分钟, 40);
+  assert.equal(completeBrief.已记录力量分钟, 40);
+  assert.equal(completeBrief.力量时长已记录次数, 1);
+  assert.equal(completeBrief.力量时长不完整, undefined);
+  assert.equal(completeBrief.力量时长说明, undefined);
+
+  const missing = [{ date: '2026-12-18', strength: [{ exercise: '深蹲', items: [{ weight: 80, reps: 8, sets: 4 }] }] }];
+  const missingBrief = CF.statsBrief(CF.rangeStats(missing, '2026-12-18', '2026-12-18'), null, { from: '2026-12-18', to: '2026-12-18' });
+  assert.equal(missingBrief.力量分钟, null);
+  assert.equal(missingBrief.已记录力量分钟, 0);
+  assert.equal(missingBrief.力量时长已记录次数, 0);
+  assert.equal(missingBrief.力量时长不完整, true);
+  assert.match(missingBrief.力量时长说明, /均未记录时长/);
+});
+
+test('备注中的“力量训练时长...约 N 分钟”可解析为截图估算时长', () => {
+  const entry = {
+    date: '2026-12-21',
+    strength: [{ exercise: '卧推', items: [{ weight: 60, reps: 8, sets: 4 }] }],
+    notes: ['力量训练时长按截图心率图横轴终点估算约 40 分钟'],
+  };
+  const stats = CF.entryStats(entry);
+  assert.equal(stats.strengthSec, 2400);
+  assert.equal(stats.strengthSecEstimated, true);
+});
