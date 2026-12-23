@@ -1,6 +1,6 @@
 [package]
 name = "aifit"
-version = "1.4.3"
+version = "1.4.4"
 description = "AIFit · 智能健身"
 authors = ["yuanxy92"]
 edition = "2021"

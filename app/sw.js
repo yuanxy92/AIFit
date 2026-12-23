@@ -1,5 +1,5 @@
 /* 离线缓存：网络优先，失败回退缓存，保证更新能及时生效 */
-const CACHE = 'crossfit-app-v92';
+const CACHE = 'crossfit-app-v93';
 const ASSETS = ['./', './index.html', './styles.css', './js/core.js', './js/charts.js', './js/ai.js', './vendor/nanoharness.bundle.js', './js/agent-tools.js', './js/agent.js', './js/dayfile.js', './js/sync.js', './js/widgets.js', './js/app.js', './js/splash.js', './seed.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './img/splash-workout.png', './img/splash-squat.png', './img/splash-lift.png', './img/splash-rope.png',
     './img/splash-run.png', './img/splash-box.png', './img/splash-stretch.png'];
 
