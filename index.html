@@ -726,6 +726,7 @@
     }
     @media (max-width: 620px) {
       .nav-links a:not(.nav-github) { display: none; }
+      .nav-lang { padding: 6px 10px; font-size: 12px; }
       .hero { padding-top: 38px; }
       .hero-visual { min-height: 330px; }
       .grid, .privacy-grid, .steps, .harness-points { grid-template-columns: 1fr; }
@@ -733,6 +734,8 @@
       .log-release { grid-template-columns: 1fr; gap: 10px; padding: 18px; }
       .log-meta { flex-direction: row; align-items: center; flex-wrap: wrap; }
     }
+    .nav-lang { margin-left: 4px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text, #24323a); font: inherit; font-size: 13px; cursor: pointer; }
+    .nav-lang:hover { border-color: var(--accent, #466d89); }
   </style>
 </head>
 <body>
@@ -749,6 +752,7 @@
         <a href="#privacy">数据与隐私</a>
         <a href="#changelog">升级日志</a>
         <a href="#contact">联系</a>
+        <button type="button" class="nav-lang" id="langToggle" aria-label="切换语言">EN</button>
         <a class="nav-github" href="https://github.com/yuanxy92/AIFit" target="_blank" rel="noopener noreferrer">GitHub</a>
       </nav>
     </div>
@@ -764,10 +768,10 @@
           数据在你自己的 GitHub，分析用你自己配置的大模型 API，输入就是截图、语音和随手一句文字。
         </p>
         <div class="actions">
-          <a class="button primary" id="downloadAndroid" href="https://github.com/yuanxy92/AIFit/releases/latest/download/AIFit-1.5.2-android.apk">下载 Android APK</a>
-          <a class="button secondary" id="downloadMac" href="https://github.com/yuanxy92/AIFit/releases/latest/download/AIFit-1.5.2-mac-arm64.dmg">下载 macOS DMG</a>
+          <a class="button primary" id="downloadAndroid" href="https://github.com/yuanxy92/AIFit/releases/latest/download/AIFit-1.5.3-android.apk">下载 Android APK</a>
+          <a class="button secondary" id="downloadMac" href="https://github.com/yuanxy92/AIFit/releases/latest/download/AIFit-1.5.3-mac-arm64.dmg">下载 macOS DMG</a>
         </div>
-        <div class="platforms">当前版本 <span id="downloadVersion">v1.5.2</span> · macOS（Apple Silicon）与 Android · <a href="#start">查看快速开始</a></div>
+        <div class="platforms">当前版本 <span id="downloadVersion">v1.5.3</span> · macOS（Apple Silicon）与 Android · <a href="#start">查看快速开始</a></div>
       </div>
 
       <div class="hero-visual" aria-hidden="true">
@@ -1034,9 +1038,19 @@
       <div class="changelog-list">
         <article class="log-release latest reveal" style="--reveal-delay: 0ms">
           <div class="log-meta">
-            <span class="log-version">v1.5.2</span>
+            <span class="log-version">v1.5.3</span>
             <span class="log-date">2026-12-23</span>
             <span class="log-latest-tag">最新</span>
+          </div>
+          <div class="log-body">
+            <h3>应用、主页与文档中英双语</h3>
+            <p>应用设置页新增简体中文 / English 切换并记住选择；产品主页同步支持中英文切换，GitHub 仓库新增英文版 README.en.md，中英文内容可互相切换。</p>
+          </div>
+        </article>
+        <article class="log-release reveal" style="--reveal-delay: 50ms">
+          <div class="log-meta">
+            <span class="log-version">v1.5.2</span>
+            <span class="log-date">2026-12-23</span>
           </div>
           <div class="log-body">
             <h3>半马备赛计划与预测趋势</h3>
@@ -1139,6 +1153,156 @@
       <span>macOS · Android · Web</span>
     </div>
   </footer>
+  <script>
+    (function () {
+      var EN = {
+        '个人主页': 'About', '快速开始': 'Quick start', '功能': 'Features', '数据与隐私': 'Data & privacy', '升级日志': 'Changelog', '联系': 'Contact',
+        'AIFit 把力量、跑步、骑行和体重记成结构化数据，再交给一个能调用训练工具的轻量 Agent。': 'AIFit turns strength, running, cycling and body weight into structured data, then hands it to a lightweight Agent that can call training tools.',
+        '数据在你自己的 GitHub，分析用你自己配置的大模型 API，输入就是截图、语音和随手一句文字。': 'Data lives in your own GitHub, analysis uses your own LLM API, and input is screenshots, voice or a quick note.',
+        'AIFit 不绑模型厂商，也不把数据锁进云端账号。它用一套很小的 Agent 循环，': 'AIFit is not tied to a model vendor and does not lock data into a cloud account. A tiny Agent loop',
+        '把截图、语音和文字整理成训练记录，再让模型通过只读工具查询你的真实历史。': 'turns screenshots, voice and text into training records, then lets the model query your real history through read-only tools.',
+        '伪装成健身记录工具的 AI Harness': 'An AI Harness disguised as a fitness tracker',
+        '表面是健身记录，': 'A fitness tracker on the surface.',
+        '内里是 AI Harness。': 'An AI Harness underneath.',
+        'AIFit 把力量、跑步、骑行和体重记成结构化数据，再交给一个能调用训练工具的轻量 Agent。 数据在你自己的 GitHub，分析用你自己配置的大模型 API，输入就是截图、语音和随手一句文字。': 'AIFit turns strength, running, cycling and body weight into structured data, then hands it to a lightweight Agent that can call training tools. Data lives in your own GitHub, analysis uses your own LLM API, and input is screenshots, voice or a quick note.',
+        '下载 Android APK': 'Download Android APK', '下载 macOS DMG': 'Download macOS DMG',
+        '当前版本': 'Current version', '· macOS（Apple Silicon）与 Android ·': '· macOS (Apple Silicon) & Android ·', '查看快速开始': 'Quick start',
+        '力': 'STR', '氧': 'CAR', '图': 'IMG',
+        '力量训练': 'Strength training', '动作、组次、重量与备注': 'Exercises, sets, weight & notes',
+        '有氧记录': 'Cardio log', '距离、时长、配速与心率': 'Distance, time, pace & heart rate',
+        '训练截图': 'Workout screenshots', '本地缓存，按需查看高清原图': 'Cached locally; load full images on demand',
+        'Agent 教练': 'Agent coach', '调用只读工具，按真实记录回答': 'Uses read-only tools and answers from real records',
+        '记录是入口，': 'Logging is the entry point.',
+        'Agent 才是内核。': 'The Agent is the core.',
+        'AIFit 不绑模型厂商，也不把数据锁进云端账号。它用一套很小的 Agent 循环， 把截图、语音和文字整理成训练记录，再让模型通过只读工具查询你的真实历史。': 'AIFit is not tied to a model vendor and does not lock data into a cloud account. A tiny Agent loop turns screenshots, voice and text into training records, then lets the model query your real history through read-only tools.',
+        '数据在自己的 GitHub': 'Your data in your own GitHub',
+        '力量、有氧、体重和训练图片按日期保存在你的私有 GitHub 仓库；增量同步、快照与回收站都在本地完成。': 'Strength, cardio, body weight and images are stored by date in your private GitHub repository; incremental sync, snapshots and trash run locally.',
+        '分析用自配大模型 API': 'Your own LLM API for analysis',
+        '不绑定模型厂商。OpenAI 兼容接口、DeepSeek 等按自己的 Key 接入，AI 整理、教练问答和每日建议都由你选择的模型完成。': 'No vendor lock-in. Connect OpenAI-compatible APIs such as DeepSeek with your own key; cleanup, coach chat and daily insights use the model you choose.',
+        '输入就是截图、语音和文字': 'Screenshots, voice and text as input',
+        '训练截图、语音转写和随手文字直接丢进来，AI 整理成组次、距离、配速和备注；保存前仍由你核对和修改。': 'Drop in screenshots, voice transcripts or quick notes; AI structures sets, distance, pace and notes for you to review and edit before saving.',
+        '完全开源，轻量到能读完': 'Fully open source, small enough to read',
+        '原生 HTML/CSS/JS 前端；Agent 运行时基于 MIT 开源的 nanoharness，约 33 KB、无运行时依赖，工具与界面都能自己改。': 'Native HTML/CSS/JS frontend; the Agent runtime uses MIT-licensed nanoharness, about 33 KB with no runtime dependencies. Tools and UI are easy to modify.',
+        '工具调用示意': 'Tool call preview',
+        '帮我看下最近深蹲和跑步的变化？': 'How have my squats and running changed lately?',
+        '训练概览': 'Training overview', '动作历史': 'Exercise history', '搜索记录': 'Search records',
+        '先查你的真实记录，再回答进展、差距和下一步建议——不凭记忆猜，也不编数据。': 'It checks your real records first, then answers with progress, gaps and next steps — never guessing or making up data.',
+        '截图 / 语音 / 文字 → 结构化记录 → 工具调用 → 有依据的回答': 'Screenshot / voice / text → structured records → tool calls → grounded answers',
+        '内置 5 个只读训练工具：训练概览、搜索记录、单日详情、动作历史、体重体脂；后续还可以通过 MCP 继续扩展。': 'Five built-in read-only tools: training overview, record search, daily details, exercise history and body weight/body fat; extensible through MCP.',
+        '曾经，我也很焦虑。': 'I used to feel anxious.',
+        '怕跟不上 AI 的发展速度，': 'Afraid of falling behind AI,',
+        '怕自己被时代淘汰。': 'afraid of being left behind.',
+        '后来，我想明白了：': 'Then it clicked:',
+        '练起来。': 'Train.',
+        '模型可以不断迭代，': 'Models keep iterating,',
+        '身体也要跟上版本更新。': 'your body deserves upgrades too.',
+        '把更好的身体留给更强的模型。': 'Build a stronger body for an even stronger model.',
+        '开始记录一次训练': 'Log your first workout',
+        '围绕长期训练记录做的核心功能': 'Core features built around long-term training records',
+        '不追求复杂的社交和课程体系，先把记录、整理、统计和同步做可靠。': 'No complicated social graph or course catalog; records, cleanup, stats and sync are made reliable first.',
+        '快速记录': 'Quick logging',
+        '按日期记录力量动作、有氧数据、体重体脂和训练备注，支持编辑与历史回顾。': 'Log strength, cardio, weight/body fat and notes by date, with editing and history.',
+        '截图整理': 'Screenshot cleanup',
+        '文字、语音转写和多张训练截图都能直接进入 AI 整理，生成结构化内容，保存前仍由你核对。': 'Text, voice transcripts and multiple screenshots go straight into AI cleanup to produce structured content you review before saving.',
+        '趋势统计': 'Stats & trends',
+        '查看训练量、力量容量、有氧距离、配速心率、估算 1RM 和体重变化。': 'See training load, strength volume, cardio distance, pace/heart rate, estimated 1RM and weight changes.',
+        'GitHub 同步': 'GitHub sync',
+        '训练数据可同步到你自己的 GitHub 仓库，支持增量拉取、推送合并与删除标记。': 'Sync training data to your own GitHub repository with incremental pull, push merging and delete markers.',
+        '图片管理': 'Image management',
+        '截图保存在本地数据库并可同步，大图自动压缩，查看时按需加载远端原图。': 'Screenshots are stored locally and synced, large images compressed, and full remote images loaded on demand.',
+        'AI 教练': 'AI coach',
+        '通过只读工具查询训练概览、单日记录、动作历史和体重体脂，再结合上下文回答；模型服务由你自己配置。': 'Queries training overview, daily records, exercise history and body weight/body fat through read-only tools, then answers in context; you configure the model service.',
+        '三步开始使用': 'Get started in three steps',
+        '可以先只在本机记录；需要 AI 整理或多端同步时，再按下面步骤配置。': 'Start with local logging only; configure AI cleanup or cross-device sync when you need it.',
+        '记录一次训练': 'Log a workout', '打开': 'Open', '「记录」': 'Log', '页，用日期选择器确认训练日期，或点': ' tab, confirm the date with the date picker or tap', '「今天」': 'Today', '回到当天。': 'to return to today.',
+        '按需上传训练截图、填写备注；只有截图或只有文字也可以保存。': 'Upload screenshots or add notes as needed; screenshots alone or text alone can also be saved.',
+        '点': 'Tap', '「AI 解析并保存」': 'AI parse & save', '。未配置模型时，可先将原图和备注原样保存。': '. Without a configured model, you can save the original text and images as-is.',
+        '保存后在': 'After saving, review', '「最近的记录」': 'Recent records', '中核对动作、重量、有氧数据和图片，也可以继续编辑修正。': ' for exercises, weight, cardio data and images, and edit further.',
+        '配置 AI 整理': 'Configure AI cleanup',
+        '进入': 'Go to', '「设置 → 模型」': 'Settings → Model', '，选择模型服务商；使用默认服务商时，API 地址和模型名会自动填好。': ' and choose a provider; the API URL and model name fill in automatically for the default provider.',
+        '填入你在模型服务商控制台创建的 API Key。需要识别截图时，选择支持视觉输入的模型。': 'Enter the API key from your provider console. Choose a vision-capable model if you need screenshot recognition.',
+        '保持页面默认的网络转发选项；如果连接失败，再按页面提示切换代理设置。': 'Keep the default network forwarding option; if the connection fails, follow the on-screen prompt to switch proxy settings.',
+        '回到记录页保存训练内容。AI 解析结果会先进入可编辑状态，确认后才会写入记录；AI 教练也使用同一套配置。': 'Return to the Log tab to save. AI results appear in an editable state before being written; the AI coach uses the same configuration.',
+        '配置 GitHub 同步': 'Configure GitHub sync',
+        '先在 GitHub 新建一个': 'First create a', '私有仓库': 'private repository', '，用于保存按日期组织的 JSON 数据和训练图片。': ' on GitHub for date-based JSON data and training images.',
+        '「设置 → GitHub 同步」': 'Settings → GitHub sync', '，填写仓库 owner、仓库名和分支；数据目录保持默认': ', enter repository owner, name and branch; keep the default data path',
+        '即可，无需手动新建文件夹，首次提交会自动创建路径。': '. No need to create folders manually; paths are created on first commit.',
+        '在 GitHub 的 Token 设置中，按自己的安全策略选择可访问仓库、权限范围和有效期；通常授予': 'In GitHub token settings, choose repository access, scope and expiry according to your security policy; usually',
+        '权限即可。': 'permission is enough.', '粘贴 Token 后先点': 'Paste the token, then tap', '「测试连接」': 'Test connection', '，再执行拉取；开启自动拉取和保存后自动提交，即可在多端同步。': ' and pull. Enable auto-pull and auto-commit after saving to sync across devices.',
+        '安全提示：': 'Security note:', 'API Key 和 GitHub Token 只保存在应用本地配置中；请使用私有仓库和最小权限 Token，不要公开设置页截图、导出的配置 JSON 或 Token 字符串。': 'API keys and GitHub tokens are stored only in local app settings. Use a private repository and least-privilege token; never share settings screenshots, exported config JSON or token strings.',
+        '数据与隐私': 'Data & privacy',
+        '不内置个人训练数据。': 'No personal training data is bundled.',
+        '本介绍页不包含真实训练记录、截图、体重、日期或仓库数据。': 'This page contains no real training records, screenshots, body weight, dates or repository data.',
+        '无需注册 AIFit 账号。': 'No AIFit account required.',
+        '应用数据保存在本机，同步目标由你自己的 GitHub 仓库决定。': 'App data stays on your device; you choose your own GitHub repository as the sync target.',
+        '密钥由本机保存。': 'Keys stay on your device.',
+        '模型 API Key 与 GitHub Token 保存在应用本地配置中，不会写入本网站。': 'Model API keys and GitHub tokens are stored in local app settings and are never written to this website.',
+        '使用外部服务时遵循对应配置。': 'External services follow the configuration you provide.',
+        'AI 请求与 GitHub 同步会连接你填写的服务地址和仓库。': 'AI requests and GitHub sync connect to the service URLs and repository you enter.',
+        '几个大版本，': 'A few major releases,', '一步步长成现在这样。': 'growing step by step into today.',
+        '只摘录影响使用方式的主要升级，完整记录保留在 GitHub。': 'Only major changes that affect how you use it are shown; the full history stays on GitHub.',
+        '应用、主页与文档中英双语': 'Bilingual app, website & docs',
+        '应用设置页新增简体中文 / English 切换并记住选择；产品主页同步支持中英文切换，GitHub 仓库新增英文版 README.en.md，中英文内容可互相切换。': 'Settings adds a Simplified Chinese / English switch that is remembered; the website supports Chinese/English switching, and the GitHub repository adds README.en.md with links in both directions.',
+        '最新': 'Latest',
+        '半马备赛计划与预测趋势': 'Half-marathon race plan & prediction trend',
+        '半马跑步挂件综合近 90 天多次跑步记录估算成绩，新增近 8 周预测趋势、5 km / 10 km 最好成绩，以及可填写比赛日期的半马备赛计划和本周完成情况跟踪。': 'The Half-Marathon Running widget combines multiple 90-day runs to estimate performance, with an 8-week trend, 5 km / 10 km bests, a race-date training plan and weekly completion tracking.',
+        '个人训练设定跨端同步': 'Personal training settings sync',
+        '训练目标、教练长期备忘、处方可用时间、每周训练次数、目标体重和比赛日期统一写入 GitHub 并同步到各端，让 AI 建议和练前处方的背景设定保持一致。': 'Training goals, coach notes, available time, weekly frequency, target weight and race date sync through GitHub so AI insights and pre-workout plans share the same context.',
+        'AI 教练体验成型': 'AI coach experience takes shape',
+        '多对话支持自定义菜单与思考强度切换，首次回复后自动生成短标题，也可以直接在对话里改标题；同时修复 Android 更新检查和手机端教练页布局。': 'Multi-chat gets a custom menu and thinking-depth switch, a short title after the first reply that can be renamed in chat, plus Android update-check and mobile coach layout fixes.',
+        '周报与按需挂件': 'Weekly reports & optional widgets',
+        '新增 AI 周报/月报并直接提交到 GitHub；加入可启停的挂件机制和半马跑步专项；统一训练时长口径，支持从截图时间轴估算并回填历史记录时长。': 'AI weekly/monthly reports commit straight to GitHub; toggleable widgets and a half-marathon widget arrive; duration handling is unified with screenshot-timeline estimates for history backfill.',
+        '可确认的 AI 执行': 'Confirmable AI actions',
+        'AI 教练可以写入训练记录、备注、身体数据和长期备忘，所有修改先生成待确认卡片；新增“AI 今日重点”和工具结果卡片，训练日边界统一为每天 04:00。': 'The AI coach can write records, notes, body data and long-term notes, with all changes staged as confirmation cards; AI focus and tool-result cards arrive, with training days starting at 04:00.',
+        'Agent 与多主题': 'Agent & themes',
+        '接入 nanoharness，AI 教练通过 5 个只读工具查询真实训练数据；新增 6 套精选深色主题与 6 套浅色主题，深浅主题分别保存。': 'nanoharness powers the coach through 5 read-only training tools; 6 curated dark and 6 light themes are added with separate light/dark selections.',
+        '应用内自动更新': 'In-app auto-update',
+        'macOS 接入 Tauri updater，Android 接入原生 APK 下载、校验与安装；支持每日静默检查、手动检查、下载进度和安装取消后重试。': 'macOS uses Tauri updater; Android gets native APK download, verification and install, with daily silent checks, manual checks, progress and retry after cancel.',
+        '首个公开正式版': 'First public release',
+        '训练记录、搜索筛选、统计热力图、AI 建议与练前处方、启动动画和基础同步体验成型，后续版本都在这个底座上继续生长。': 'Logging, search filters, heatmap stats, AI insights, pre-workout plans, splash screen and basic sync form the foundation for later versions.',
+        '想看每一次修复和细节？完整更新记录在': 'Want every fix and detail? The full changelog is in',
+        '联系与反馈': 'Contact & feedback',
+        '发现问题或有功能建议，欢迎通过邮件或 GitHub Issues 联系。': 'Found a bug or have an idea? Reach out by email or GitHub Issues.',
+        'AIFit · 伪装成健身记录工具的轻量 AI Harness': 'AIFit · A lightweight AI Harness disguised as a fitness tracker',
+        '切换语言': 'Switch language', '页面导航': 'Page navigation', 'AIFit 首页': 'AIFit home', 'AIFit 图标': 'AIFit icon'
+      };
+      var lang = localStorage.getItem('aifit.lang') === 'en' ? 'en' : 'zh';
+      function walk(root) {
+        if (root.nodeType === 3) {
+          var raw = root.nodeValue, m = raw.match(/^(\s*)([\s\S]*?)(\s*)$/);
+          if (!m) return;
+          var core = m[2].replace(/\s+/g, ' ');
+          if (Object.prototype.hasOwnProperty.call(EN, core)) root.nodeValue = m[1] + EN[core] + m[3];
+          return;
+        }
+        if (root.nodeType !== 1) return;
+        if (root.matches('script,style')) return;
+        ['aria-label', 'alt', 'title'].forEach(function (a) {
+          var v = root.getAttribute(a);
+          if (v && EN[v]) root.setAttribute(a, EN[v]);
+        });
+        var c = root.firstChild;
+        while (c) { walk(c); c = c.nextSibling; }
+      }
+      function apply() {
+        var btn = document.getElementById('langToggle');
+        if (!btn) return;
+        document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+        btn.textContent = lang === 'en' ? '中文' : 'EN';
+        btn.setAttribute('aria-label', lang === 'en' ? 'Switch to Chinese' : '切换语言');
+        if (lang === 'en') {
+          if (!document.body.dataset.i18nApplied) { walk(document.body); document.body.dataset.i18nApplied = '1'; }
+          document.title = 'AIFit — AI-native fitness & training tracker';
+        }
+      }
+      var btn = document.getElementById('langToggle');
+      if (btn) btn.addEventListener('click', function () {
+        localStorage.setItem('aifit.lang', lang === 'en' ? 'zh' : 'en');
+        location.reload();
+      });
+      apply();
+    })();
+  </script>
   <script>
     (function () {
       var art = document.querySelector('.mindset-art');
