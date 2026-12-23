@@ -16,13 +16,13 @@
 
 ## 构建
 
-需要 JDK 17、Android SDK（platform 34 + build-tools 34）、Gradle 8.7。本机工具链放在 `~/android-dev/`（JDK、SDK、Gradle，均不进仓库），`android/local.properties` 指向它。
+需要 JDK 17、Android SDK（platform 34 + build-tools 34）。项目自带 Gradle Wrapper 8.7，无需额外安装 Gradle；也可以把 `android/local.properties` 指向本机 SDK。
 
 ```bash
 cd android
-JAVA_HOME=~/android-dev/jdk-17.0.21.1+2/Contents/Home \
-GRADLE_USER_HOME=~/android-dev/gradle-home \
-~/android-dev/gradle-8.7/bin/gradle assembleRelease --no-daemon
+JAVA_HOME=/path/to/jdk-17 \
+ANDROID_HOME=/path/to/android-sdk \
+./gradlew assembleRelease --no-daemon
 ```
 
 产物：`android/app/build/outputs/apk/release/app-release.apk`（通过 `npm run release:manifest` 会整理为 `dist/AIFit-<version>-android.apk`）。

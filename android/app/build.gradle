@@ -25,10 +25,11 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    def releaseKeystore = file(updateKeystorePath)
     signingConfigs {
-        release {
-            if (file(updateKeystorePath).exists()) {
-                storeFile file(updateKeystorePath)
+        if (releaseKeystore.exists()) {
+            release {
+                storeFile releaseKeystore
                 storePassword System.getenv('AIFIT_ANDROID_KEYSTORE_PASSWORD') ?: 'android'
                 keyAlias System.getenv('AIFIT_ANDROID_KEY_ALIAS') ?: 'androiddebugkey'
                 keyPassword System.getenv('AIFIT_ANDROID_KEY_PASSWORD') ?: 'android'
@@ -40,7 +41,8 @@ android {
         debug { applicationIdSuffix '' }
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
+            // 没有本地签名密钥时保持未签名，供 F-Droid 等构建服务签名
+            if (releaseKeystore.exists()) signingConfig signingConfigs.release
         }
     }
 }

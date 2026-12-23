@@ -1,0 +1,36 @@
+Categories:
+  - Sports & Health
+License: MIT
+AuthorName: Hunter
+AuthorWebSite: https://aifit.xiaoyunyuan.net
+SourceCode: https://github.com/yuanxy92/AIFit
+IssueTracker: https://github.com/yuanxy92/AIFit/issues
+Changelog: https://github.com/yuanxy92/AIFit/releases
+
+AutoName: AIFit
+Summary: 本地优先的 AI 健身与跑步训练记录工具
+Description: |
+  AIFit 是一个本地优先的个人健身、力量与跑步训练记录工具。
+
+  支持截图、语音和文字录入，训练统计与图表，AI 教练与训练建议，以及可选的 GitHub 私有仓库同步。AI 功能由用户自行配置兼容 OpenAI 协议的模型 API Key；不依赖 AIFit 官方账号或服务器。
+
+  应用内更新需要用户确认后才会下载并安装；F-Droid 版本由 F-Droid 签名和分发，与官网 APK 签名不同，切换前需先导出数据并卸载旧版本。
+AntiFeatures:
+  - NonFreeNet
+
+RepoType: git
+Repo: https://github.com/yuanxy92/AIFit.git
+
+Builds:
+  - versionName: '1.5.1'
+    versionCode: 52
+    commit: v1.5.1-fdroid.1
+    subdir: android
+    gradle:
+      - assembleRelease
+    output: app/build/outputs/apk/release/app-release-unsigned.apk
+
+AutoUpdateMode: None
+UpdateCheckMode: Tags
+CurrentVersion: '1.5.1'
+CurrentVersionCode: 52
