@@ -32,6 +32,18 @@ android/app/build/outputs/apk/release/app-release-unsigned.apk
 
 如果设置了 `AIFIT_ANDROID_KEYSTORE` 或本机存在 `~/.config/aifit/android-update.keystore`，本地构建会沿用原来的发布签名，方便官网 APK 覆盖更新。
 
+## Fastlane 元数据与 Gradle 校验
+
+- Gradle Wrapper 8.7 的官方 SHA-256 已写入 `android/gradle/wrapper/gradle-wrapper.properties` 的 `distributionSha256Sum`，下载发行包时会进行校验。
+- 应用商店元数据位于 `fastlane/metadata/android/`，提供 `en-US` 与 `zh-CN` 两套：
+  - `title.txt`
+  - `short_description.txt`
+  - `full_description.txt`
+  - `changelogs/<versionCode>.txt`
+  - `images/icon.png`
+  - `images/phoneScreenshots/1.png` 至 `3.png`
+- 每次发布新版本时，需在对应语言的 `changelogs/` 下新增与 Android `versionCode` 同名的文本文件（最多 500 字符），并同步更新商店描述与版本号。
+
 ## 提交 F-Droid
 
 先向 F-Droid 的 RFP（Request For Packaging）仓库提交申请，附上源码、许可证、构建说明和 `fdroid/com.yuanxy.crossfit.yml`。维护者确认 Android WebView 壳的 Gradle 构建方式后，再把元数据提交到 `fdroiddata` 仓库。

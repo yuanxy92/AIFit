@@ -1,0 +1,17 @@
+AIFit is a local-first personal fitness, strength and running training log. The app interface, website and documentation are bilingual in Simplified Chinese and English.
+
+Features:
+• Screenshot, voice and text input: send a workout screenshot, say a voice note or type a training note, and AI turns it into editable structured training records.
+• Training log and search: strength sets/reps, cardio distance, duration, pace, heart rate, cadence and splits, weight/body fat, notes and original descriptions; supports search, filters, a calendar and same-day merging.
+• Stats and trends: training volume, weekly frequency, pace/heart rate, cadence, estimated 1RM, PRs, exercise trends, weight/body fat, phase analysis and training distribution.
+• AI coach and suggestions: use your own OpenAI-compatible model for training parsing, screenshot recognition, stats interpretation, coach Q&A, AI suggestions and pre-workout prescriptions; write actions require user confirmation.
+• Half-marathon running widget: combines multiple 3 km+ runs from the last 90 days to estimate half-marathon time, pace and heart-rate zones, with a prediction trend and race plan.
+• Sync and backup: daily JSON and images sync to your own private GitHub repository, with backup export, snapshot restore, trash and sync diagnostics.
+• Cross-platform: native HTML/CSS/JavaScript frontend for browser, Android and macOS.
+
+Data and privacy:
+Training data is stored locally by default. GitHub sync and the AI model API are optional, and AIFit has no official account or server dependency. AI features use the OpenAI-compatible API key you provide; the key stays on your device. The app contains no ads, analytics or Google Play Services dependencies.
+
+In-app updates only check for versions by default; downloading and installing require user confirmation. The F-Droid build is signed and distributed by F-Droid and has a different signature from the official APK; export your data and uninstall the old version before switching.
+
+This project is open source under the MIT License. Source code: https://github.com/yuanxy92/AIFit

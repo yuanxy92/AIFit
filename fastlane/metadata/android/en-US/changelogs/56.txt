@@ -1,0 +1,1 @@
+1.5.5: Update downloads prefer the official website mirror and fall back to GitHub Releases; SHA-256 verification remains enabled.
