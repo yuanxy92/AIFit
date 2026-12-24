@@ -768,10 +768,10 @@
           数据在你自己的 GitHub，分析用你自己配置的大模型 API，输入就是截图、语音和随手一句文字。
         </p>
         <div class="actions">
-          <a class="button primary" id="downloadAndroid" href="downloads/AIFit-1.5.5-android.apk">下载 Android APK</a>
-          <a class="button secondary" id="downloadMac" href="downloads/AIFit-1.5.5-mac-arm64.dmg">下载 macOS DMG</a>
+          <a class="button primary" id="downloadAndroid" href="downloads/AIFit-1.5.6-android.apk">下载 Android APK</a>
+          <a class="button secondary" id="downloadMac" href="downloads/AIFit-1.5.6-mac-arm64.dmg">下载 macOS DMG</a>
         </div>
-        <div class="platforms">当前版本 <span id="downloadVersion">v1.5.5</span> · macOS（Apple Silicon）与 Android · <a href="#start">查看快速开始</a></div>
+        <div class="platforms">当前版本 <span id="downloadVersion">v1.5.6</span> · macOS（Apple Silicon）与 Android · <a href="#start">查看快速开始</a></div>
       </div>
 
       <div class="hero-visual" aria-hidden="true">
@@ -1038,9 +1038,19 @@
       <div class="changelog-list">
         <article class="log-release latest reveal" style="--reveal-delay: 0ms">
           <div class="log-meta">
-            <span class="log-version">v1.5.5</span>
+            <span class="log-version">v1.5.6</span>
             <span class="log-date">2026-12-24</span>
             <span class="log-latest-tag">最新</span>
+          </div>
+          <div class="log-body">
+            <h3>F-Droid 元数据与构建校验补齐</h3>
+            <p>新增简体中文 / English Fastlane 商店元数据（标题、完整描述、图标、手机截图和更新日志），并为 Android Gradle Wrapper 增加 Gradle 8.7 发行包 SHA-256 校验。</p>
+          </div>
+        </article>
+        <article class="log-release reveal" style="--reveal-delay: 50ms">
+          <div class="log-meta">
+            <span class="log-version">v1.5.5</span>
+            <span class="log-date">2026-12-24</span>
           </div>
           <div class="log-body">
             <h3>更新下载优先走官网镜像</h3>
@@ -1261,6 +1271,8 @@
         'AI 请求与 GitHub 同步会连接你填写的服务地址和仓库。': 'AI requests and GitHub sync connect to the service URLs and repository you enter.',
         '几个大版本，': 'A few major releases,', '一步步长成现在这样。': 'growing step by step into today.',
         '只摘录影响使用方式的主要升级，完整记录保留在 GitHub。': 'Only major changes that affect how you use it are shown; the full history stays on GitHub.',
+        'F-Droid 元数据与构建校验补齐': 'F-Droid metadata & Gradle verification',
+        '新增简体中文 / English Fastlane 商店元数据（标题、完整描述、图标、手机截图和更新日志），并为 Android Gradle Wrapper 增加 Gradle 8.7 发行包 SHA-256 校验。': 'Adds Fastlane store metadata in Simplified Chinese and English — title, full descriptions, icon, phone screenshots and changelogs — plus SHA-256 verification for the Gradle 8.7 distribution in the Android Gradle Wrapper.',
         '英文界面文案补齐': 'Complete English UI copy',
         '更新下载优先走官网镜像': 'Update downloads prefer the official mirror',
         'Android 更新优先从官网下载 APK，失败自动回退 GitHub；macOS 更新清单与主页下载按钮也指向官网镜像，避免 GitHub Release 资产 CDN 在部分网络下下载失败。': 'Android downloads the APK from the official mirror first and falls back to GitHub; macOS update manifests and homepage download buttons also point to the mirror, avoiding GitHub release-assets CDN failures on some networks.',

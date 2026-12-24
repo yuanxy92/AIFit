@@ -1,11 +1,11 @@
 {
-  "version": "1.5.5",
-  "notes": "AIFit 1.5.5\n\nUpdate downloads now prefer the official GitHub Pages mirror:\n- Android downloads from https://aifit.xiaoyunyuan.net/downloads/ first and falls back to GitHub Release if needed; both sources are verified with SHA-256.\n- macOS updater manifests point to the official mirror; Tauri signature verification is unchanged.\n- Homepage download buttons point to the mirror, avoiding GitHub release-assets CDN failures on some networks.\n\n中文更新：\n- Android 更新优先从官网 GitHub Pages 镜像下载 APK，镜像失败时自动回退 GitHub Release，两个来源均校验 SHA-256。\n- macOS 更新清单中的安装包地址改为官网镜像，继续校验 Tauri 签名。\n- 主页下载按钮指向官网镜像，并将 APK、DMG、更新包与清单同步镜像到 GitHub Pages，避免 GitHub Release 资产 CDN 在部分网络下下载失败。\n- Android versionCode 56；macOS / Android 重新构建。",
-  "pub_date": "2026-12-23T16:57:22Z",
+  "version": "1.5.6",
+  "notes": "AIFit 1.5.6\n\n- Adds Fastlane metadata for F-Droid in Simplified Chinese and English: app title, short and full descriptions, 512×512 icon, phone screenshots and version 57 changelog.\n- Adds SHA-256 verification for the Gradle 8.7 distribution in the Android Gradle Wrapper.\n- Rebuilds Android APK (versionCode 57) and macOS DMG / updater package.\n\n中文更新：\n- 补齐 F-Droid Fastlane 商店元数据（简体中文 / English）：应用标题、简短与完整描述、512×512 应用图标、手机截图和 versionCode 57 更新日志。\n- Android Gradle Wrapper 增加 Gradle 8.7 发行包 SHA-256 校验（distributionSha256Sum），解决 F-Droid Bot 的 insecure-gradlew 安全提示。\n- 重新构建 Android APK（versionCode 57）与 macOS DMG / 更新包。",
+  "pub_date": "2026-12-24T06:33:13Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRUEFYMnpONFRCUlBiSXNKclBoMmFxTVZoR1dTemNiUDNVa1RQYW1DcFh4N082Rnh0OHIzRFE3d0NiQXZ3NTJIdjJDZ0RwS2dRaTN3OE9RUUkzVnArT1BmOXlTZVlaQkE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDQ1MDMyCWZpbGU6QUlGaXQuYXBwLnRhci5negl2ZXJzaW9uOjEuNS41CmtDQ2RXdE5pZ1huZW1vK2ZLbk9RZWdCb3ozK0g2WFJjLzl5UUgvVjYxRm1xcXY2dWFiSE1ScmVJWWtOOUxhVTBmNDk2UU9xWmE0ODFycTNrNUJGOUNBPT0K",
-      "url": "https://aifit.xiaoyunyuan.net/downloads/AIFit-1.5.5-mac-arm64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRUEFYMnpONFRCUk4vUmN3Ym5uSStYUWk0aGYxUmxqMnpoQ0hHN082eWczV0hEbmRKRE5XU1N3U2JYS2ZncnFNN1Vnb1VlWUYrVXY5c1BzWDVheTdSQWcvSy9RNDJSdUFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDkzOTgyCWZpbGU6QUlGaXQuYXBwLnRhci5negl2ZXJzaW9uOjEuNS42ClBqLy9RTGpDN0NtKzJVRE9lN1BDelEzd0FLT01ReXNyNzl1ckc1Q1NTUWNjbkQ2dnVCOTlhdzFYeXdtNWdldzRUdGFnVjVqWFB2b0o0MllLRitSYUN3PT0K",
+      "url": "https://aifit.xiaoyunyuan.net/downloads/AIFit-1.5.6-mac-arm64.app.tar.gz"
     }
   }
 }
