@@ -22,9 +22,9 @@ RepoType: git
 Repo: https://github.com/yuanxy92/AIFit.git
 
 Builds:
-  - versionName: '1.5.5'
-    versionCode: 56
-    commit: v1.5.5
+  - versionName: '1.5.6'
+    versionCode: 57
+    commit: v1.5.6
     subdir: android
     gradle:
       - assembleRelease
@@ -32,5 +32,5 @@ Builds:
 
 AutoUpdateMode: None
 UpdateCheckMode: Tags
-CurrentVersion: '1.5.5'
-CurrentVersionCode: 56
+CurrentVersion: '1.5.6'
+CurrentVersionCode: 57

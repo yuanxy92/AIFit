@@ -1,5 +1,11 @@
 # 更新日志
 
+## 1.5.6 — 2026-12-24
+
+- 补齐 F-Droid Fastlane 商店元数据（简体中文 / English）：应用标题、简短与完整描述、512×512 应用图标、手机截图，以及对应 `versionCode 57` 的更新日志。
+- Android Gradle Wrapper 增加 Gradle 8.7 发行包 SHA-256 校验（`distributionSha256Sum`），解决 F-Droid Bot 的 `insecure-gradlew` 安全提示。
+- 版本号升级到 `1.5.6`（Android `versionCode 57`），Service Worker 缓存升级到 `crossfit-app-v100`。
+
 ## 1.5.5 — 2026-12-24
 
 - 更新下载优先走官网 GitHub Pages 镜像 `https://aifit.xiaoyunyuan.net/downloads/`；Android 镜像失败时自动回退 GitHub Release，macOS 更新清单中的安装包地址也改为官网镜像。
