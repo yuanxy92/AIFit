@@ -30,11 +30,11 @@
 ---
 
 <p align="center">
-  <img src="docs/assets/guide-record.png" width="260" alt="AIFit 记录页" />
+  <img src="docs/assets/guide-record.png?v=156" width="260" alt="AIFit 记录页" />
   &nbsp;&nbsp;
-  <img src="docs/assets/guide-ai.png" width="260" alt="AIFit 模型设置页" />
+  <img src="docs/assets/guide-ai.png?v=156" width="260" alt="AIFit 模型设置页" />
   &nbsp;&nbsp;
-  <img src="docs/assets/guide-sync.png" width="260" alt="AIFit GitHub 同步设置页" />
+  <img src="docs/assets/guide-sync.png?v=156" width="260" alt="AIFit GitHub 同步设置页" />
 </p>
 
 <p align="center"><sub>记录训练 · 配置 AI 整理 · 同步到自己的 GitHub 私有仓库</sub></p>

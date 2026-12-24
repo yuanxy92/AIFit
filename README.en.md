@@ -30,11 +30,11 @@
 ---
 
 <p align="center">
-  <img src="docs/assets/guide-record.png" width="260" alt="AIFit log screen" />
+  <img src="docs/assets/guide-record.png?v=156" width="260" alt="AIFit log screen" />
   &nbsp;&nbsp;
-  <img src="docs/assets/guide-ai.png" width="260" alt="AIFit model settings" />
+  <img src="docs/assets/guide-ai.png?v=156" width="260" alt="AIFit model settings" />
   &nbsp;&nbsp;
-  <img src="docs/assets/guide-sync.png" width="260" alt="AIFit GitHub sync settings" />
+  <img src="docs/assets/guide-sync.png?v=156" width="260" alt="AIFit GitHub sync settings" />
 </p>
 
 <p align="center"><sub>Log training · Configure AI parsing · Sync to your own private GitHub repository</sub></p>
