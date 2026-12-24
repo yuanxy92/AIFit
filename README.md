@@ -125,6 +125,10 @@ npm test
 - GitHub 同步建议使用私有仓库和最小权限 Token。
 - 清除应用数据、卸载或更换签名前，请先导出备份或确认数据已同步。
 
+## 开发与复用
+
+开发过程与工程经验整理成了可复用的 Skill：[`skills/local-first-ai-app/SKILL.md`](skills/local-first-ai-app/SKILL.md)。它包含 local-first 架构、AI 与同步边界、阶段门、发布与开源分发清单，可作为其他「本地数据 + 自带 LLM API + GitHub 同步」应用的开发起点。
+
 ## 参与和反馈
 
 欢迎通过 [GitHub Issues](https://github.com/yuanxy92/AIFit/issues) 反馈问题或提出建议。提交问题前，请先确认日志、截图和配置中不包含个人训练数据、API Key 或 GitHub Token。

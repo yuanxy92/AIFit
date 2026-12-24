@@ -125,6 +125,10 @@ npm test
 - Use a private repository and a least-privilege token for GitHub sync.
 - Export a backup or confirm sync before clearing app data, uninstalling or changing signing keys.
 
+## Development and reuse
+
+The development process and engineering lessons are captured as a reusable Skill: [`skills/local-first-ai-app/SKILL.md`](skills/local-first-ai-app/SKILL.md). It covers the local-first architecture, AI and sync boundaries, phase gates, release workflow, and open-source distribution checklist, and can serve as a starting point for other local-data apps with bring-your-own LLM APIs and GitHub sync.
+
 ## Contributing and feedback
 
 Use [GitHub Issues](https://github.com/yuanxy92/AIFit/issues) for bug reports and suggestions. Remove personal training data, API keys and GitHub tokens from logs, screenshots and config before posting.
