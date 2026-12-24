@@ -7,6 +7,8 @@
 # 原始素材与个人数据（不随代码发布）
 data/
 images/
+!fastlane/metadata/android/*/images/
+!fastlane/metadata/android/*/images/**
 dist/
 .secrets/
 
