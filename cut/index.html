@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('js');
+    function __aifitMotionGuard() {
+      var candidates = document.querySelectorAll('.hero-copy > *, .demo-window, .app-card, .reveal');
+      for (var i = 0; i < candidates.length; i++) {
+        var el = candidates[i], r = el.getBoundingClientRect();
+        if (r.top < window.innerHeight && r.bottom > 0 && parseFloat(getComputedStyle(el).opacity) < 0.5) {
+          document.documentElement.classList.add('motion-fallback');
+          document.querySelectorAll('.reveal').forEach(function (n) { n.classList.add('is-visible'); });
+          return;
+        }
+      }
+    }
+    setTimeout(__aifitMotionGuard, 1600);
+    setTimeout(__aifitMotionGuard, 2800);
+  </script>
+  <meta name="description" content="AIFit Cut 是一款 AI 训练影像工作台：本地运动检测找有效动作，多模态模型看图识别动作与重量，结合训练日志写标题并剪出干净成片。" />
+  <title>AIFit Cut · AI 训练影像工作台</title>
+  <link rel="icon" href="../assets/aifitcut-icon.png" />
+  <style>
+    :root {
+      --bg: #f4f8f6;
+      --surface: rgba(255, 255, 255, 0.86);
+      --surface-solid: #ffffff;
+      --text: #14211d;
+      --muted: #5c6f67;
+      --line: rgba(20, 33, 29, 0.10);
+      --blue: #466d89;
+      --green: #23a873;
+      --green-bright: #3ddc97;
+      --green-soft: rgba(61, 220, 151, 0.14);
+      --ink: #0f1c19;
+      --shadow: 0 24px 64px rgba(24, 56, 44, 0.10);
+      --radius: 24px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1513;
+        --surface: rgba(22, 34, 30, 0.80);
+        --surface-solid: #16221e;
+        --text: #eaf5ef;
+        --muted: #a1b8ad;
+        --line: rgba(234, 245, 239, 0.10);
+        --blue: #91b8d1;
+        --green: #6fe5ad;
+        --green-soft: rgba(61, 220, 151, 0.13);
+        --shadow: 0 26px 70px rgba(0, 0, 0, 0.34);
+      }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 8% -4%, rgba(61, 220, 151, 0.18), transparent 34rem),
+        radial-gradient(circle at 96% 6%, rgba(70, 109, 137, 0.14), transparent 28rem),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", system-ui, sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    .container { width: min(1080px, calc(100% - 32px)); margin: 0 auto; }
+    header {
+      position: sticky; top: 0; z-index: 20;
+      border-bottom: 1px solid transparent;
+      backdrop-filter: saturate(180%) blur(18px);
+      -webkit-backdrop-filter: saturate(180%) blur(18px);
+      transition: background .25s ease, border-color .25s ease;
+    }
+    header.is-scrolled { background: color-mix(in srgb, var(--bg) 86%, transparent); border-bottom-color: var(--line); }
+    .nav { min-height: 68px; padding: 10px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; letter-spacing: -0.02em; }
+    .brand img { width: 34px; height: 34px; border-radius: 10px; box-shadow: 0 8px 20px rgba(10, 28, 20, .18); }
+    .brand-tag { font-size: 11px; font-weight: 700; color: var(--green); background: var(--green-soft); padding: 3px 8px; border-radius: 99px; }
+    .nav-links { display: flex; align-items: center; gap: 18px; font-size: 14px; color: var(--muted); flex-wrap: wrap; }
+    .nav-links a:hover { color: var(--text); }
+    .back-home { color: var(--text) !important; font-weight: 650; }
+    .nav-gh { padding: 7px 13px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); color: var(--text) !important; }
+    .nav-lang { padding: 7px 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+
+    main { padding-bottom: 72px; }
+    section { padding: 46px 0; scroll-margin-top: 82px; }
+    .hero { position: relative; isolation: isolate; display: grid; grid-template-columns: 1.02fr 0.98fr; gap: clamp(32px, 5vw, 60px); align-items: center; padding: 70px 0 42px; }
+    .hero::before { content: ""; position: absolute; inset: 10px 0 auto 0; height: 430px; z-index: -1; pointer-events: none; background: radial-gradient(circle at 78% 42%, rgba(61,220,151,.24), transparent 56%), radial-gradient(circle at 18% 30%, rgba(70,109,137,.18), transparent 50%); filter: blur(26px); animation: aura-breathe 6.5s ease-in-out infinite; }
+    .badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; margin-bottom: 20px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 13px; }
+    .badge i { width: 7px; height: 7px; border-radius: 50%; background: var(--green-bright); box-shadow: 0 0 0 4px var(--green-soft); }
+    h1 { margin: 0; font-size: clamp(38px, 5.4vw, 62px); line-height: 1.10; letter-spacing: -0.055em; }
+    .grad { background: linear-gradient(125deg, #1fae78, #466d89); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    @media (prefers-color-scheme: dark) { .grad { background: linear-gradient(125deg, #64e8ac, #9dc4dd); -webkit-background-clip: text; background-clip: text; } }
+    .lead { margin: 22px 0 0; color: var(--muted); font-size: clamp(16px, 1.8vw, 18px); line-height: 1.75; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+    .button { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 19px; border-radius: 99px; font-size: 14px; font-weight: 700; border: 1px solid var(--line); background: var(--surface); transition: transform .2s ease, box-shadow .2s ease; }
+    .button:hover { transform: translateY(-2px); }
+    .button.primary { color: #062117; background: linear-gradient(135deg, #62e6aa, #34cd89); border-color: transparent; box-shadow: 0 14px 30px rgba(52, 205, 137, .24); }
+    .release-note { margin: 18px 0 0; color: var(--muted); font-size: 13px; }
+
+    .demo-window { position: relative; padding: 20px; border-radius: 28px; background: radial-gradient(circle at 100% 0%, rgba(61,220,151,.16), transparent 60%), #101b19; color: #edf8f2; border: 1px solid rgba(61, 220, 151, .22); box-shadow: 0 28px 64px rgba(9, 25, 19, .30); font-size: 12.5px; }
+    .win-head { display: flex; align-items: center; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid rgba(237,248,242,.09); font-weight: 700; color: #d9eee4; }
+    .dots { display: inline-flex; gap: 5px; }
+    .dots i { width: 9px; height: 9px; border-radius: 50%; background: #354c43; }
+    .win-pill { margin-left: auto; padding: 3px 9px; border-radius: 99px; background: rgba(61,220,151,.14); color: #7cf0ba; font-size: 11px; }
+    .win-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding: 11px 13px; border-radius: 14px; background: rgba(255,255,255,.045); color: #b6cfc3; }
+    .win-summary strong { color: #7cf0ba; font-size: 13.5px; white-space: nowrap; }
+    .demo-line { height: 6px; border-radius: 99px; background: rgba(255,255,255,.06); margin-top: 12px; overflow: hidden; }
+    .demo-line i { display: block; width: 68%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3ddc97, #8bf5c6); }
+    .win-spark { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: #6fe5ad; box-shadow: 0 0 12px rgba(61,220,151,.65); pointer-events: none; animation: spark-float 5.2s ease-in-out infinite; }
+    .win-spark.s1 { top: 14%; left: -8px; animation-delay: -1.2s; }
+    .win-spark.s2 { top: 48%; right: -7px; animation-delay: -3.4s; }
+    .win-spark.s3 { bottom: 18%; left: -6px; width: 5px; height: 5px; animation-delay: -2.2s; }
+    .filmstrip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 12px; }
+    .frame { position: relative; overflow: hidden; border-radius: 12px; aspect-ratio: 4 / 3; background: linear-gradient(160deg, #253b34, #152520); border: 1px solid rgba(61,220,151,.20); display: grid; place-items: center; }
+    .frame::before { content: ""; position: absolute; inset: auto 0 0 0; height: 34%; background: rgba(5, 12, 10, .55); }
+    .frame svg { width: 42px; height: 42px; opacity: .85; position: relative; z-index: 1; }
+    .frame span { position: absolute; left: 8px; bottom: 6px; z-index: 2; color: #d5f6e5; font-size: 10.5px; font-weight: 650; }
+    .ai-rows { display: grid; gap: 8px; margin-top: 12px; }
+    .ai-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; gap: 9px; align-items: center; padding: 10px 12px; border-radius: 13px; background: rgba(255,255,255,.035); border: 1px solid rgba(237,248,242,.07); }
+    .ai-label { color: #9fc2b1; font-size: 11.5px; }
+    .ai-val { color: #f0faf5; font-size: 12px; }
+    .ai-state { color: #7cf0ba; font-size: 11px; font-weight: 700; }
+    .title-card { margin-top: 12px; padding: 14px; border-radius: 17px; background: linear-gradient(135deg, rgba(61,220,151,.16), rgba(70,109,137,.18)); border: 1px solid rgba(61,220,151,.24); }
+    .title-meta { display: flex; justify-content: space-between; color: #a9cbb9; font-size: 11px; }
+    .title-main { margin: 7px 0 10px; font-size: 20px; font-weight: 850; color: #fff; letter-spacing: -0.02em; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chips span { padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,.07); color: #d4e8de; font-size: 11px; }
+    .chips span.picked { background: #3ddc97; color: #072117; font-weight: 750; }
+    .win-foot { margin-top: 12px; color: #8ba89b; font-size: 11px; text-align: center; }
+
+    .kicker { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--green); font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    .kicker::before { content: ""; width: 20px; height: 2px; border-radius: 99px; background: var(--green-bright); }
+    .section-head { max-width: 700px; margin-bottom: 28px; }
+    .section-head h2 { margin: 0; font-size: clamp(27px, 3.5vw, 38px); line-height: 1.2; letter-spacing: -0.04em; }
+    .section-head p { margin: 12px 0 0; color: var(--muted); font-size: 15px; }
+
+    .duo { display: grid; grid-template-columns: 0.84fr 1.16fr; gap: clamp(28px, 4.6vw, 52px); align-items: center; margin-top: 34px; }
+    .duo + .duo { margin-top: 54px; }
+    .duo.reverse .duo-copy { order: 2; }
+    .duo.reverse .shot { order: 1; }
+    .duo-tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; background: var(--green-soft); color: var(--green); font-size: 12px; font-weight: 800; margin-bottom: 14px; }
+    .duo-copy h3 { margin: 0 0 14px; font-size: clamp(22px, 2.6vw, 28px); line-height: 1.28; letter-spacing: -0.03em; }
+    .mini-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+    .mini-list li { position: relative; padding-left: 22px; color: var(--muted); font-size: 14.5px; line-height: 1.55; }
+    .mini-list li::before { content: "✓"; position: absolute; left: 0; top: 0; color: var(--green); font-weight: 900; font-size: 13px; }
+    .mini-list strong { color: var(--text); font-weight: 700; }
+
+    .shot { border-radius: 22px; background: #f5f8f6; color: #182720; border: 1px solid rgba(24, 56, 44, 0.12); box-shadow: 0 24px 54px rgba(16, 44, 32, 0.14), 0 2px 8px rgba(16, 44, 32, 0.05); overflow: hidden; font-size: 12px; transition: transform .32s ease, box-shadow .32s ease; }
+    .shot:hover { transform: translateY(-3px); box-shadow: 0 30px 64px rgba(16, 44, 32, 0.18), 0 4px 12px rgba(16, 44, 32, 0.06); }
+    .shot-bar { display: flex; align-items: center; gap: 10px; padding: 11px 14px; background: #ffffff; border-bottom: 1px solid rgba(24,56,44,.08); font-weight: 700; font-size: 12px; color: #24362d; }
+    .shot-bar .dots i { background: #dfe7e2; }
+    .shot-bar .dots i:nth-child(1) { background: #ff5f57; } .shot-bar .dots i:nth-child(2) { background: #febc2e; } .shot-bar .dots i:nth-child(3) { background: #28c840; }
+    .shot-pill { margin-left: auto; padding: 3px 9px; border-radius: 99px; background: rgba(35,168,115,.12); color: #168457; font-size: 10.5px; font-weight: 800; }
+    .shot-body { padding: 14px; }
+    .seg { display: inline-flex; background: #e8efeb; padding: 2px; border-radius: 8px; gap: 2px; }
+    .seg span { padding: 3px 9px; border-radius: 6px; color: #5b6f65; font-size: 11px; font-weight: 600; }
+    .seg span.on { background: #ffffff; color: #182720; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .mini-btn { display: inline-flex; align-items: center; padding: 5px 11px; border-radius: 8px; background: #23a873; color: #fff; font-size: 11px; font-weight: 700; }
+    .mini-btn.ghost { background: #e8efeb; color: #33493f; }
+    .mini-btn.warn { background: #fdeceb; color: #c94137; }
+
+    .prompt-box { border: 1px solid rgba(35,168,115,.28); background: #ffffff; border-radius: 12px; padding: 11px 12px; }
+    .prompt-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; color: #4a6156; margin-bottom: 7px; }
+    .prompt-text { font-size: 12px; color: #1e3329; line-height: 1.55; background: #f4f8f6; border-radius: 8px; padding: 9px 10px; }
+    .prompt-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 9px; font-size: 10.5px; color: #64796e; }
+    .log-strip { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding: 7px 10px; border-radius: 9px; background: #edf5f0; color: #345346; font-size: 11px; }
+    .log-strip b { color: #168457; }
+    .gen-preview { margin-top: 10px; border-radius: 14px; padding: 15px 16px; color: #f2fbf6; background: radial-gradient(circle at 88% 20%, rgba(61,220,151,.26), transparent 55%), #101c19; border: 1px solid rgba(61,220,151,.25); }
+    .gen-meta { display: flex; justify-content: space-between; color: #9ec7b3; font-size: 10.5px; }
+    .gen-title { font-size: 20px; font-weight: 850; letter-spacing: -0.02em; margin: 8px 0 4px; color: #fff; }
+    .gen-sub { font-size: 12px; color: #b8dccb; }
+    .file-pill { margin-top: 11px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 7px; background: rgba(255,255,255,.08); color: #d8f4e6; font-size: 10.5px; }
+
+    .style-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .style-panel { background: #ffffff; border: 1px solid rgba(24,56,44,.08); border-radius: 12px; padding: 11px; }
+    .sp-label { font-size: 10.5px; font-weight: 700; color: #5d7267; margin: 0 0 7px; }
+    .swatches { display: flex; gap: 6px; margin-bottom: 11px; }
+    .swatches i { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.12); }
+    .swatches i.on { box-shadow: 0 0 0 2px #23a873; }
+    .font-row { padding: 6px 8px; border-radius: 7px; color: #4c6257; font-size: 11px; margin-bottom: 4px; }
+    .font-row.on { background: rgba(35,168,115,.12); color: #14794f; font-weight: 800; }
+    .sig-preview { white-space: nowrap; margin-top: 9px; padding: 9px 4px; border-radius: 8px; background: #fafcfb; border: 1px dashed rgba(35,168,115,.35); font-family: "Kaiti SC", "STKaiti", "KaiTi", serif; font-size: 12.5px; color: #1d5c42; text-align: center; }
+    .sig-btns { display: flex; gap: 5px; margin-top: 7px; }
+    .sig-btns span { flex: 1; text-align: center; font-size: 10px; padding: 4px 0; border-radius: 6px; background: #eef4f0; color: #466055; font-weight: 600; }
+    .live-card { position: relative; display: flex; flex-direction: column; justify-content: center; border-radius: 12px; padding: 18px 16px; min-height: 218px; color: #f4fbf7; background: radial-gradient(circle at 50% 0%, rgba(61,220,151,.22), transparent 60%), #13211d; text-align: center; overflow: hidden; }
+    .live-card::before { content: ""; position: absolute; inset: 10px; border: 1px solid rgba(61,220,151,.18); border-radius: 9px; pointer-events: none; }
+    .live-big { white-space: nowrap; font-family: "Kaiti SC", "STKaiti", "KaiTi", serif; font-size: 24px; font-weight: 700; letter-spacing: .06em; color: #8bf5c6; }
+    .live-small { white-space: nowrap; font-family: "Kaiti SC", "STKaiti", "KaiTi", serif; font-size: 13px; margin-top: 8px; color: #e3f6ec; }
+    .live-sig { white-space: nowrap; margin-top: 22px; font-family: "Kaiti SC", "STKaiti", "KaiTi", serif; font-size: 11.5px; color: #bfe8d2; }
+    .live-meta { margin-top: 12px; display: flex; justify-content: center; gap: 4px; flex-wrap: wrap; }
+    .live-meta span { white-space: nowrap; padding: 3px 5px; border-radius: 6px; background: rgba(255,255,255,.09); font-size: 10px; color: #d4efe1; }
+
+    .tabs-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 11px; }
+    .app-tabs { display: flex; gap: 14px; font-size: 11.5px; font-weight: 700; color: #6c8075; }
+    .app-tabs span.on { color: #168457; box-shadow: inset 0 -2px 0 #23a873; padding-bottom: 3px; }
+    .clip-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+    .clip { background: #ffffff; border: 1px solid rgba(24,56,44,.08); border-radius: 12px; overflow: hidden; }
+    .clip-view { position: relative; overflow: hidden; aspect-ratio: 16 / 11; background: linear-gradient(160deg, #263e35, #13231e); display: grid; place-items: center; }
+    .clip-view svg { width: 34px; height: 34px; opacity: .8; }
+    .crop-box { position: absolute; inset: 9% 13%; border: 1.5px solid #3ddc97; border-radius: 4px; box-shadow: 0 0 0 999px rgba(6,15,11,.28); }
+    .clip-tag { position: absolute; left: 6px; top: 6px; z-index: 2; padding: 2px 6px; border-radius: 5px; font-size: 9.5px; font-weight: 800; background: rgba(35,168,115,.92); color: #fff; }
+    .clip-tag.pending { background: rgba(255,193,7,.95); color: #3b2d00; }
+    .clip-info { padding: 7px 8px; }
+    .clip-name { font-weight: 700; font-size: 11px; color: #1f3329; }
+    .clip-meta { font-size: 10px; color: #6d8377; margin-top: 2px; }
+    .auto-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding: 8px 10px; border-radius: 9px; background: #eaf5ef; font-size: 10.5px; color: #24714e; font-weight: 700; }
+
+    .day-card { background: #ffffff; border: 1px solid rgba(24,56,44,.08); border-radius: 12px; padding: 10px 11px; margin-bottom: 8px; }
+    .day-head { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; font-weight: 700; color: #22382e; }
+    .day-clips { display: flex; align-items: center; gap: 7px; margin-top: 8px; }
+    .mini-thumb { width: 46px; height: 30px; border-radius: 6px; background: linear-gradient(145deg, #284238, #142720); display: grid; place-items: center; color: #7cf0ba; font-size: 9.5px; font-weight: 700; }
+    .dur { margin-left: auto; font-size: 11px; color: #5c7266; font-weight: 700; }
+    .prog-track { height: 5px; border-radius: 99px; background: #e7efe9; margin-top: 9px; overflow: hidden; }
+    .prog-fill { width: 68%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #23a873, #5be2a4); }
+    .exp-opts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    .exp-opts span { padding: 4px 8px; border-radius: 7px; background: #ffffff; border: 1px solid rgba(24,56,44,.1); font-size: 10.5px; font-weight: 700; color: #3c5449; }
+    .exp-opts .go { margin-left: auto; background: #23a873; border-color: transparent; color: #fff; }
+
+    .privacy-slim { border-radius: 24px; padding: clamp(22px, 3.4vw, 32px); background: var(--surface); border: 1px solid var(--line); box-shadow: 0 14px 38px rgba(24,56,44,.05); }
+    .privacy-slim h2 { margin: 0 0 16px; font-size: clamp(20px, 2.4vw, 25px); letter-spacing: -0.025em; }
+    .privacy-items { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .p-chip { display: flex; gap: 10px; align-items: center; padding: 11px 12px; border-radius: 14px; background: rgba(35,168,115,.07); border: 1px solid rgba(35,168,115,.14); }
+    .p-chip .check { margin-top: 0; width: 22px; height: 22px; font-size: 12px; }
+    .p-chip strong { display: block; font-size: 13px; color: var(--text); }
+    .p-chip span.sub { display: block; font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+    .cta { text-align: center; border-radius: 30px; padding: clamp(32px, 5vw, 54px); background: var(--ink); color: #edf8f2; box-shadow: 0 26px 64px rgba(8, 24, 18, .24); }
+    .cta img { width: 68px; height: 68px; border-radius: 18px; margin-bottom: 14px; }
+    .cta h2 { margin: 0; font-size: clamp(28px, 4vw, 40px); letter-spacing: -0.035em; }
+    .cta p { margin: 12px auto 0; color: #a5bfb2; font-size: 14.5px; max-width: 600px; }
+    .cta .actions { justify-content: center; }
+    .cta .button.secondary { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.14); color: #edf8f2; }
+
+    footer { padding: 26px 0 42px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+    .foot-brand { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+    .foot-app { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-weight: 700; }
+    .foot-app img { width: 26px; height: 26px; border-radius: 7px; }
+    .foot-links { display: flex; align-items: center; gap: 18px; margin-top: 10px; flex-wrap: wrap; }
+    .foot-links a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+
+    .js .reveal { opacity: 0; transform: translateY(16px); transition: opacity .65s ease, transform .65s ease; }
+    .js .reveal.is-visible { opacity: 1; transform: none; }
+    .hero-copy > * { animation: rise .75s cubic-bezier(.2,.7,.2,1) both; }
+    .hero-copy > .badge { animation-delay: .05s; }
+    .hero-copy > h1 { animation-delay: .12s; }
+    .hero-copy > .lead { animation-delay: .2s; }
+    .hero-copy > .actions { animation-delay: .28s; }
+    .hero-copy > .release-note { animation-delay: .36s; }
+    .demo-window { animation: card-in .9s cubic-bezier(.2,.7,.2,1) .1s both, demo-float 7s ease-in-out 1.2s infinite; }
+    .badge i { animation: dot-pulse 2.8s ease-in-out infinite; }
+    .demo-line i { animation: demo-progress 4.8s ease-in-out infinite; }
+    @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+    @keyframes card-in { from { opacity: 0; transform: translateY(20px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes demo-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+    @keyframes dot-pulse { 0%, 100% { box-shadow: 0 0 0 4px rgba(61,220,151,.22); } 50% { box-shadow: 0 0 0 7px rgba(61,220,151,.06); } }
+    @keyframes demo-progress { 0%, 100% { width: 68%; } 50% { width: 86%; } }
+    @keyframes aura-breathe { 0%, 100% { opacity: .72; transform: scale(.97); } 50% { opacity: 1; transform: scale(1.04); } }
+    @keyframes spark-float { 0%, 100% { opacity: .3; transform: translate3d(0, 6px, 0) scale(.85); } 50% { opacity: .9; transform: translate3d(3px, -10px, 0) scale(1.1); } }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .js .reveal, .hero-copy > *, .demo-window { animation: none !important; opacity: 1 !important; transform: none !important; transition: none !important; }
+      .demo-line i, .badge i, .win-spark, .hero::before { animation: none !important; }
+      .button, .button:hover, .shot, .shot:hover { transition: none !important; transform: none; }
+    }
+    @media (max-width: 900px) {
+      .hero { grid-template-columns: minmax(0, 1fr); padding-top: 44px; }
+      .privacy-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 680px) {
+      .duo, .duo.reverse { grid-template-columns: minmax(0, 1fr); }
+      .duo.reverse .duo-copy { order: 0; }
+      .duo.reverse .shot { order: 1; }
+    }
+    @media (max-width: 620px) {
+      .nav-links .hide-mobile { display: none; }
+      .privacy-items, .style-grid { grid-template-columns: minmax(0, 1fr); }
+      .clip-grid { gap: 6px; }
+      .clip-meta { font-size: 9.5px; }
+      .ai-row { grid-template-columns: 80px minmax(0, 1fr); }
+      .ai-state { grid-column: 2; }
+      .win-summary { flex-direction: column; align-items: flex-start; gap: 4px; }
+    }
+    .motion-fallback .reveal, .motion-fallback .demo-window, .motion-fallback .hero-copy > * { opacity: 1 !important; transform: none !important; transition: none !important; animation: none !important; }
+    .motion-fallback .demo-line i, .motion-fallback .win-spark, .motion-fallback .hero::before { animation: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#top" aria-label="AIFit Cut 首页">
+        <img src="../assets/aifitcut-icon.png" alt="AIFit Cut 图标" width="34" height="34" />
+        <span>AIFit Cut</span>
+        <span class="brand-tag" data-en="AIFit family">AIFit 家族</span>
+      </a>
+      <nav class="nav-links" aria-label="页面导航">
+        <a class="back-home" href="../index.html" data-en="← AIFit home">← AIFit 主页</a>
+        <a class="hide-mobile" href="#custom" data-en="AI customization">AI 定制</a>
+        <a class="hide-mobile" href="#automation" data-en="Full auto">全自动</a>
+        <a class="hide-mobile" href="#privacy" data-en="Privacy">隐私边界</a>
+        <button type="button" class="nav-lang" id="langToggle">EN</button>
+        <a class="nav-gh" href="https://github.com/yuanxy92/AIFit" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="container">
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="badge"><i></i><span data-en="AI-native workout video studio · macOS">AI 原生的训练影像工作台 · macOS</span></div>
+        <h1><span data-en="Hand footage to AI,">训练视频交给 AI，</span><br /><span class="grad" data-en="keep only the lifts.">剪到只剩动作。</span></h1>
+        <p class="lead" data-en="Drop in months of raw footage: AI finds the lifts, writes the copy, and cuts the edit. Prompts, fonts, colors, and signature are yours to customize.">导入攒下的自拍素材，AI 自动找动作、写文案、剪成片。提示词、字体配色和签名都能按你的习惯定制。</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/yuanxy92/AIFit/releases" target="_blank" rel="noopener noreferrer" data-en="Watch GitHub for downloads">关注 GitHub 下载</a>
+          <a class="button" href="#custom" data-en="Explore AI customization">看看 AI 定制</a>
+        </div>
+        <p class="release-note" data-en="macOS (Apple Silicon) release is in preparation. Public installers will be published on GitHub Releases and linked here.">macOS（Apple Silicon）版发布准备中；公开安装包上架后会同步到 GitHub Releases，并在这里提供下载。</p>
+      </div>
+
+      <div class="demo-window" role="img" aria-label="AIFit Cut 智能整理界面示意">
+        <div class="win-head">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <span data-en="AIFit Cut · Smart organize">AIFit Cut · 智能整理</span>
+          <span class="win-pill" data-en="UI preview">界面示意</span>
+        </div>
+        <div class="win-summary">
+          <span data-en="5 selected clips · total raw length 12:40">已选 5 段素材 · 原片总长 12:40</span>
+          <strong data-en="Active footage 8:42">有效动作 8:42</strong>
+        </div>
+        <div class="demo-line" aria-hidden="true"><i></i></div>
+        <div class="filmstrip">
+          <div class="frame">
+            <svg viewBox="0 0 48 48" fill="none" stroke="#3ddc97" stroke-width="3" stroke-linecap="round"><path d="M6 24h36M10 16v16M15 13v22M33 13v22M38 16v16"/></svg>
+            <span data-en="Start 32.5s">起点 32.5s</span>
+          </div>
+          <div class="frame">
+            <svg viewBox="0 0 48 48" fill="none" stroke="#7cf0ba" stroke-width="3" stroke-linecap="round"><path d="M6 24h36M10 16v16M15 13v22M33 13v22M38 16v16"/></svg>
+            <span data-en="Mid 58s">中段 58s</span>
+          </div>
+          <div class="frame">
+            <svg viewBox="0 0 48 48" fill="none" stroke="#3ddc97" stroke-width="3" stroke-linecap="round"><path d="M6 24h36M10 16v16M15 13v22M33 13v22M38 16v16"/></svg>
+            <span data-en="End 83.0s">终点 83.0s</span>
+          </div>
+        </div>
+        <div class="ai-rows">
+          <div class="ai-row">
+            <span class="ai-label" data-en="Motion energy">运动检测</span>
+            <span class="ai-val" data-en="Trim rest and close-up segments">剔除组间休息与贴镜头片段</span>
+            <span class="ai-state" data-en="Local">本地</span>
+          </div>
+          <div class="ai-row">
+            <span class="ai-label" data-en="Vision model">多模态看图</span>
+            <span class="ai-val" data-en="Bench press · 75 kg · framing suggestion">杠铃平板卧推 · 75 kg · 建议构图</span>
+            <span class="ai-state" data-en="Confirm">待确认</span>
+          </div>
+          <div class="ai-row">
+            <span class="ai-label" data-en="Workout log">训练日志</span>
+            <span class="ai-val" data-en="Read that day's bench log & notes">读取当天卧推记录与备注上下文</span>
+            <span class="ai-state" data-en="Loaded">已读取</span>
+          </div>
+        </div>
+        <div class="title-card">
+          <div class="title-meta"><span data-en="AI intro & outro">AI 生成片头片尾</span><span data-en="Custom prompt supported">支持自定义提示词</span></div>
+          <div class="title-main" data-en="Bench 75, keep building">卧推 75，继续巩固</div>
+          <div class="chips">
+            <span class="picked" data-en="Bench 75, keep building">卧推 75，继续巩固</span>
+            <span data-en="75 kg bench session">75 kg 卧推训练记录</span>
+            <span data-en="Push day recap">今日推类训练</span>
+          </div>
+        </div>
+        <div class="win-foot" data-en="AI proposes → you confirm → export MP4 locally">AI 只给建议 → 你确认后写库 → 本地导出 MP4</div>
+        <span class="win-spark s1" aria-hidden="true"></span><span class="win-spark s2" aria-hidden="true"></span><span class="win-spark s3" aria-hidden="true"></span>
+      </div>
+    </section>
+
+    <section id="custom">
+      <div class="section-head reveal">
+        <div class="kicker">AI CUSTOMIZATION</div>
+        <h2 data-en="Style is yours. AI writes to match.">风格你定，AI 照着做。</h2>
+        <p data-en="Prompts, colors, fonts, and signature are all customizable.">提示词、配色、字体和签名都能按你的偏好定制。</p>
+      </div>
+
+      <div class="duo">
+        <div class="duo-copy reveal">
+          <span class="duo-tag" data-en="Custom prompts">自定义提示词</span>
+          <h3 data-en="Write prompts your way, AI writes titles to match.">提示词自己写，文案生成对味。</h3>
+          <ul class="mini-list">
+            <li data-en="Save custom prompts persistently and tweak anytime.">提示词<strong>持久保存</strong>，随时修改</li>
+            <li data-en="Grounded in that day's training log, so weights never get invented.">自动读当天训练日志，<strong>重量不瞎编</strong></li>
+            <li data-en="Generates main title, subtitle, and filename in one go.">主副标题和导出文件名一次生成</li>
+          </ul>
+        </div>
+        <div class="shot reveal" role="img" aria-label="自定义提示词与 AI 文案生成界面示意">
+          <div class="shot-bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span data-en="AIFit Cut · Intro & outro AI">AIFit Cut · 片头片尾 AI</span>
+            <span class="shot-pill" data-en="UI preview">界面示意</span>
+          </div>
+          <div class="shot-body">
+            <div class="prompt-box">
+              <div class="prompt-head"><span data-en="Custom prompt (auto-saved)">自定义提示词（自动保存）</span><span class="mini-btn ghost" data-en="Edit">修改</span></div>
+              <div class="prompt-text" data-en="Keep the intro short and punchy about today's training state; one-line encouragement at the end, no clichés.">片头突出今天训练状态，短一点有劲；片尾一句话鼓劲，不要鸡汤。</div>
+              <div class="prompt-foot"><span data-en="Reads GitHub / local workout log">自动读取 GitHub / 本地训练日志</span><span class="mini-btn" data-en="Regenerate">重新生成</span></div>
+            </div>
+            <div class="log-strip"><span data-en="Today's log: Bench press 70 kg × 8">当天日志：杠铃卧推 70 kg × 8 组</span><b data-en="Weight matched ✓">重量一致 ✓</b></div>
+            <div class="gen-preview">
+              <div class="gen-meta"><span data-en="2026-12-19 · Workout log">2026-12-19 · 训练记录</span><span data-en="AI candidate 1/3">AI 候选 1/3</span></div>
+              <div class="gen-title" data-en="Push day, steady progress">推日打卡，稳稳推进</div>
+              <div class="gen-sub" data-en="Focused on 70 kg bench, quality reps">主项卧推 70 kg，组组扎实</div>
+              <div class="file-pill">2026-12-19_训练记录_卧推.mp4</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="duo reverse">
+        <div class="duo-copy reveal">
+          <span class="duo-tag" data-en="Visual style">样式与签名</span>
+          <h3 data-en="Fonts, colors, signature — mix as you like.">背景字体分开搭，签名也是你的。</h3>
+          <ul class="mini-list">
+            <li data-en="Background color and font picked independently, including calligraphy styles.">背景色、字体独立选，含<strong>行书草书</strong></li>
+            <li data-en="Multiple signature presets with SVG import and export.">签名多方案，支持 <strong>SVG 导入导出</strong></li>
+            <li data-en="Adjust card duration, transitions, and playback speed.">片头片尾时长、转场、变速自由调</li>
+          </ul>
+        </div>
+        <div class="shot reveal" role="img" aria-label="片头字体配色与签名设置界面示意">
+          <div class="shot-bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span data-en="AIFit Cut · Card & signature style">AIFit Cut · 卡片与签名样式</span>
+            <span class="shot-pill" data-en="Live preview">实时预览</span>
+          </div>
+          <div class="shot-body style-grid">
+            <div class="style-panel">
+              <p class="sp-label" data-en="Background color">背景色</p>
+              <div class="swatches"><i class="on" style="background:#13211d"></i><i style="background:#1f3a5f"></i><i style="background:#5b2333"></i><i style="background:#e9efe9"></i><i style="background:#2f4a3d"></i></div>
+              <p class="sp-label" data-en="Font family">字体</p>
+              <div class="font-row on" style="font-family:'Kaiti SC','STKaiti',serif" data-en="Running script · Lanting style">行书 · 兰亭风</div>
+              <div class="font-row" style="font-family:'Kaiti SC','STKaiti',serif" data-en="Cursive script">草书</div>
+              <div class="font-row" data-en="Clean sans">现代黑体</div>
+              <p class="sp-label" style="margin-top:9px" data-en="Signature">签名</p>
+              <div class="sig-preview">AI青椒在双重训练</div>
+              <div class="sig-btns"><span data-en="Export SVG">导出 SVG</span><span data-en="Import SVG">导入 SVG</span></div>
+            </div>
+            <div class="live-card">
+              <div class="live-big" data-en="Train today">今日训练</div>
+              <div class="live-small" data-en="Only clean reps">只留干净动作</div>
+              <div class="live-sig">AI青椒在双重训练</div>
+              <div class="live-meta"><span data-en="Intro 2.5s">片头 2.5s</span><span data-en="Outro 3.0s">片尾 3.0s</span><span data-en="Fade transition">叠化转场</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="automation">
+      <div class="section-head reveal">
+        <div class="kicker">FULL AUTO</div>
+        <h2 data-en="Everything else runs automatically.">剩下的活儿，全自动跑完。</h2>
+        <p data-en="From hours of footage to publish-ready cuts — you just confirm and export.">从几小时素材到能发的成片，你只管确认和导出。</p>
+      </div>
+
+      <div class="duo">
+        <div class="duo-copy reveal">
+          <span class="duo-tag" data-en="Auto organize">自动整理</span>
+          <h3 data-en="Auto-trim lifts, auto-tag exercise and weight.">自动切出动作，自动认出重量。</h3>
+          <ul class="mini-list">
+            <li data-en="Cuts setup, rest, and screen-fumbling segments automatically.">自动剪掉调机位、组间休息和收尾</li>
+            <li data-en="AI fills exercise name, weight, crop, and group from previews.">AI 看预览图自动填<strong>动作、重量、裁剪</strong></li>
+            <li data-en="Confirm one by one or apply in batch to the library.">支持逐条核对，也支持<strong>一键确认入库</strong></li>
+          </ul>
+        </div>
+        <div class="shot reveal" role="img" aria-label="素材库自动识别整理界面示意">
+          <div class="shot-bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span data-en="AIFit Cut · My workout footage">AIFit Cut · 我的训练素材</span>
+            <span class="shot-pill" data-en="UI preview">界面示意</span>
+          </div>
+          <div class="shot-body">
+            <div class="tabs-row">
+              <div class="app-tabs"><span data-en="Edit">编辑</span><span class="on" data-en="Browse">浏览</span><span data-en="Export">导出</span></div>
+              <span class="mini-btn" data-en="Confirm all AI tags">全部确认 AI 标注</span>
+            </div>
+            <div class="clip-grid">
+              <div class="clip">
+                <div class="clip-view"><span class="clip-tag" data-en="Confirmed">已确认</span><svg viewBox="0 0 48 48" fill="none" stroke="#3ddc97" stroke-width="3" stroke-linecap="round"><path d="M6 24h36M10 16v16M15 13v22M33 13v22M38 16v16"/></svg><div class="crop-box"></div></div>
+                <div class="clip-info"><div class="clip-name" data-en="Bench press">杠铃平板卧推</div><div class="clip-meta">70 kg · 00:14</div></div>
+              </div>
+              <div class="clip">
+                <div class="clip-view"><span class="clip-tag" data-en="Confirmed">已确认</span><svg viewBox="0 0 48 48" fill="none" stroke="#3ddc97" stroke-width="3" stroke-linecap="round"><path d="M6 24h36M10 16v16M15 13v22M33 13v22M38 16v16"/></svg><div class="crop-box"></div></div>
+                <div class="clip-info"><div class="clip-name" data-en="Incline dumbbell press">上斜哑铃卧推</div><div class="clip-meta">32 kg · 00:11</div></div>
+              </div>
+              <div class="clip">
+                <div class="clip-view"><span class="clip-tag pending" data-en="AI suggestion">AI 建议</span><svg viewBox="0 0 48 48" fill="none" stroke="#3ddc97" stroke-width="3" stroke-linecap="round"><path d="M6 24h36M10 16v16M15 13v22M33 13v22M38 16v16"/></svg><div class="crop-box"></div></div>
+                <div class="clip-info"><div class="clip-name" data-en="Chest fly">蝴蝶机夹胸</div><div class="clip-meta" data-en="Weight auto-filled · 00:09">重量已识别 · 00:09</div></div>
+              </div>
+            </div>
+            <div class="auto-foot"><span data-en="Motion detection + AI review finished 12 clips">运动检测 + AI 整理已完成 12 段</span><span data-en="Originals untouched">原片未改动</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="duo reverse">
+        <div class="duo-copy reveal">
+          <span class="duo-tag" data-en="Batch export">批量出片</span>
+          <h3 data-en="One-click batch export, ready to post.">按天一键导出，自动拼成完整记录。</h3>
+          <ul class="mini-list">
+            <li data-en="Group and batch export by day, week, or month.">按<strong>天 / 周 / 月</strong>分组批量导出</li>
+            <li data-en="Auto stitches clips with transitions, cards, and dual logos.">自动拼接、加片头片尾与双 Logo</li>
+            <li data-en="Auto landscape/portrait canvas; export can be stopped midway.">横竖版自动适配，<strong>随时可中途停止</strong></li>
+          </ul>
+        </div>
+        <div class="shot reveal" role="img" aria-label="按天批量导出队列界面示意">
+          <div class="shot-bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span data-en="AIFit Cut · Batch export">AIFit Cut · 批量导出</span>
+            <div style="margin-left:auto" class="seg"><span class="on" data-en="By day">按天</span><span data-en="By week">按周</span><span data-en="By month">按月</span></div>
+          </div>
+          <div class="shot-body">
+            <div class="day-card">
+              <div class="day-head"><span data-en="2026-12-19 · 3 exercises">2026-12-19 · 3 个动作</span><span style="color:#168457" data-en="Exported ✓">已导出 ✓</span></div>
+              <div class="day-clips"><div class="mini-thumb">70kg</div><div class="mini-thumb" data-en="Push">推</div><div class="mini-thumb" data-en="Fly">夹</div><span class="dur">00:52</span></div>
+            </div>
+            <div class="day-card" style="margin-bottom:0">
+              <div class="day-head"><span data-en="2026-12-21 · 4 exercises">2026-12-21 · 4 个动作</span><div style="display:flex;align-items:center;gap:8px"><span style="color:#168457;font-size:10.5px" data-en="Exporting 68%">导出中 68%</span><span class="mini-btn warn" data-en="Stop">停止</span></div></div>
+              <div class="day-clips"><div class="mini-thumb" data-en="Squat">蹲</div><div class="mini-thumb" data-en="Push">推</div><div class="mini-thumb" data-en="Pull">拉</div><span class="dur" data-en="1080p · Landscape">1080p · 横版</span></div>
+              <div class="prog-track"><div class="prog-fill"></div></div>
+            </div>
+            <div class="exp-opts"><span>1080p</span><span>30 fps</span><span data-en="Auto landscape/portrait">横竖版自适应</span><span class="go" data-en="Batch export 2 days">批量导出 2 天</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy">
+      <div class="privacy-slim reveal">
+        <h2 data-en="Local-first, and models only see what they need.">原片留在本机，密钥只读本地。</h2>
+        <div class="privacy-items">
+          <div class="p-chip"><span class="check">✓</span><div><strong data-en="Originals untouched">原片不改动</strong><span class="sub" data-en="Stay in original folder">留在原目录不动</span></div></div>
+          <div class="p-chip"><span class="check">✓</span><div><strong data-en="Loopback only">仅本机运行</strong><span class="sub">127.0.0.1</span></div></div>
+          <div class="p-chip"><span class="check">✓</span><div><strong data-en="Preview frames only">只看预览图</strong><span class="sub" data-en="Never full raw video">不上传整段视频</span></div></div>
+          <div class="p-chip"><span class="check">✓</span><div><strong data-en="Local secrets">密钥本地读</strong><span class="sub" data-en="Never in public repos">不进公开仓库</span></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-label="下载与关注">
+      <div class="cta reveal">
+        <img src="../assets/aifitcut-icon.png" alt="" width="68" height="68" />
+        <h2 data-en="Get ready to hand your footage to AI.">准备把训练素材交给 AI。</h2>
+        <p data-en="AIFit Cut is finishing release prep for macOS (Apple Silicon). Follow GitHub Releases for the first public DMG, and visit the AIFit home page for the training tracker.">AIFit Cut 正在做 macOS（Apple Silicon）公开发布前的收尾。首个公开 DMG 会放到 GitHub Releases；想先看 AIFit 训练记录工具，可以回主站逛逛。</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/yuanxy92/AIFit/releases" target="_blank" rel="noopener noreferrer" data-en="Open GitHub Releases">前往 GitHub Releases</a>
+          <a class="button secondary" href="../index.html" data-en="Back to AIFit home">返回 AIFit 主页</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div class="foot-brand">
+        <a class="foot-app" href="../index.html"><img src="../assets/icon.png" alt="" width="26" height="26" /><span>AIFit</span></a>
+        <span class="foot-app"><img src="../assets/aifitcut-icon.png" alt="" width="26" height="26" /><span>AIFit Cut</span></span>
+      </div>
+      <div class="foot-links">
+        <a href="../index.html">aifit.xiaoyunyuan.net</a>
+        <a href="https://github.com/yuanxy92/AIFit" target="_blank" rel="noopener noreferrer">github.com/yuanxy92/AIFit</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var lang = localStorage.getItem('aifit.lang') === 'en' ? 'en' : 'zh';
+      var btn = document.getElementById('langToggle');
+      if (lang === 'en') {
+        document.documentElement.lang = 'en';
+        document.title = 'AIFit Cut · AI Workout Video Studio';
+        document.querySelectorAll('[data-en]').forEach(function (el) { el.textContent = el.getAttribute('data-en'); });
+        btn.textContent = '中文';
+      }
+      btn.addEventListener('click', function () {
+        localStorage.setItem('aifit.lang', lang === 'en' ? 'zh' : 'en');
+        location.reload();
+      });
+    })();
+    (function () {
+      var reveals = Array.prototype.slice.call(document.querySelectorAll('.reveal'));
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduce || !('IntersectionObserver' in window)) {
+        reveals.forEach(function (el) { el.classList.add('is-visible'); });
+      } else {
+        var io = new IntersectionObserver(function (entries, obs) {
+          entries.forEach(function (entry) {
+            if (!entry.isIntersecting) return;
+            entry.target.classList.add('is-visible');
+            obs.unobserve(entry.target);
+          });
+        }, { threshold: 0.10 });
+        reveals.forEach(function (el) { io.observe(el); });
+      }
+      var header = document.querySelector('header');
+      var onScroll = function () { header.classList.toggle('is-scrolled', window.scrollY > 8); };
+      onScroll();
+      window.addEventListener('scroll', onScroll, { passive: true });
+    })();
+  </script>
+  <script>
+    (function () {
+      var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      function jumpToHash(id, updateUrl) {
+        var target = null;
+        try { target = document.getElementById(decodeURIComponent(id)); } catch (e) { target = null; }
+        if (!target) return false;
+        target.querySelectorAll('.reveal').forEach(function (n) {
+          n.classList.add('is-visible');
+          n.style.transition = 'none';
+        });
+        setTimeout(function () {
+          target.querySelectorAll('.reveal').forEach(function (n) { n.style.transition = ''; });
+        }, 900);
+        var header = document.querySelector('header');
+        var offset = target.id === 'top' ? 0 : (header ? Math.ceil(header.getBoundingClientRect().height) + 14 : 80);
+        var endY = target.id === 'top' ? 0 : Math.max(0, window.scrollY + target.getBoundingClientRect().top - offset);
+        var startY = window.scrollY;
+        if (updateUrl && history && history.pushState) {
+          try { history.pushState(null, '', '#' + encodeURIComponent(target.id)); } catch (e) {}
+        }
+        function stepTo(y) { window.scrollTo({ top: y, left: 0, behavior: 'instant' }); }
+        if (reduceMotion || Math.abs(endY - startY) < 4) { stepTo(endY); return true; }
+        var cancelled = false;
+        var cancel = function () { cancelled = true; };
+        window.addEventListener('wheel', cancel, { once: true, passive: true });
+        window.addEventListener('touchstart', cancel, { once: true, passive: true });
+        var steps = 12, i = 0;
+        var timer = setInterval(function () {
+          i += 1;
+          if (cancelled || i >= steps) {
+            clearInterval(timer);
+            window.removeEventListener('wheel', cancel);
+            window.removeEventListener('touchstart', cancel);
+            if (!cancelled) stepTo(endY);
+            return;
+          }
+          var t = i / steps;
+          var ease = 1 - Math.pow(1 - t, 3);
+          stepTo(Math.round(startY + (endY - startY) * ease));
+        }, 22);
+        return true;
+      }
+      document.addEventListener('click', function (e) {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        var a = e.target && e.target.closest ? e.target.closest('a[href^="#"]') : null;
+        if (!a) return;
+        var href = a.getAttribute('href') || '';
+        if (href.length < 2) return;
+        if (jumpToHash(href.slice(1), true)) e.preventDefault();
+      });
+      setTimeout(function () {
+        if (location.hash && location.hash.length > 1) jumpToHash(location.hash.slice(1), false);
+      }, 320);
+    })();
+  </script>
+</body>
+</html>

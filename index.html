@@ -3,7 +3,22 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <script>document.documentElement.classList.add('js');</script>
+  <script>
+    document.documentElement.classList.add('js');
+    function __aifitMotionGuard() {
+      var candidates = document.querySelectorAll('.hero-copy > *, .demo-window, .app-card, .reveal');
+      for (var i = 0; i < candidates.length; i++) {
+        var el = candidates[i], r = el.getBoundingClientRect();
+        if (r.top < window.innerHeight && r.bottom > 0 && parseFloat(getComputedStyle(el).opacity) < 0.5) {
+          document.documentElement.classList.add('motion-fallback');
+          document.querySelectorAll('.reveal').forEach(function (n) { n.classList.add('is-visible'); });
+          return;
+        }
+      }
+    }
+    setTimeout(__aifitMotionGuard, 1600);
+    setTimeout(__aifitMotionGuard, 2800);
+  </script>
   <meta name="description" content="AIFit 是一个伪装成健身记录工具的轻量 AI Harness：数据存在自己的 GitHub，分析用自配大模型 API，输入截图与语音文字，完全开源。" />
   <title>AIFit · 伪装成健身记录工具的 AI Harness</title>
   <link rel="icon" href="assets/icon.png" />
@@ -736,6 +751,39 @@
     }
     .nav-lang { margin-left: 4px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text, #24323a); font: inherit; font-size: 13px; cursor: pointer; }
     .nav-lang:hover { border-color: var(--accent, #466d89); }
+
+    .button.primary { color: #fff; background: linear-gradient(135deg, #466d89, #365872); }
+    .cut-intro {
+      padding: clamp(24px, 3.8vw, 36px); border-radius: 28px;
+      border: 1px solid rgba(61, 220, 151, .24);
+      background: radial-gradient(circle at 5% 0%, rgba(61, 220, 151, .14), transparent 24rem), var(--surface);
+      box-shadow: 0 16px 44px rgba(38, 61, 78, .07);
+    }
+    .cut-intro-top { display: flex; align-items: center; justify-content: space-between; gap: 28px; flex-wrap: wrap; }
+    .cut-intro-head { display: flex; align-items: flex-start; gap: 18px; min-width: 0; flex: 1 1 520px; }
+    .cut-intro-head img { width: 58px; height: 58px; border-radius: 16px; flex: 0 0 auto; box-shadow: 0 10px 24px rgba(10, 28, 20, .16); margin-top: 4px; }
+    .cut-intro-tag { display: inline-block; margin-bottom: 6px; padding: 3px 10px; border-radius: 99px; background: rgba(61, 220, 151, .14); color: #2aa874; font-size: 11.5px; font-weight: 750; }
+    .cut-intro-head h2 { margin: 0 0 8px; font-size: clamp(23px, 3vw, 31px); letter-spacing: -0.035em; line-height: 1.25; }
+    .cut-intro-head p { margin: 0; color: var(--muted); font-size: 14.5px; max-width: 640px; line-height: 1.7; }
+    .cut-intro-btn { color: #072117 !important; background: linear-gradient(135deg, #62e6aa, #35cf8b); border-color: transparent !important; white-space: nowrap; }
+    .cut-intro-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 24px; }
+    .cut-point { padding: 16px 18px; border-radius: 18px; background: var(--surface-solid); border: 1px solid rgba(61, 220, 151, .16); }
+    .cut-point h3 { margin: 0 0 6px; font-size: 15px; letter-spacing: -0.01em; }
+    .cut-point p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
+    .cut-intro-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 18px; color: var(--muted); font-size: 12.5px; }
+    .cut-intro-foot a { color: #2aa874; font-weight: 700; }
+    @media (max-width: 860px) {
+      .cut-intro-grid { grid-template-columns: minmax(0, 1fr); }
+      .cut-intro-head { flex-direction: column; gap: 12px; }
+    }
+
+    .nav-links a { white-space: nowrap; }
+    @media (min-width: 621px) and (max-width: 960px) {
+      .nav { height: auto; min-height: 68px; padding: 10px 0; flex-wrap: wrap; gap: 8px 14px; }
+      .nav-links { flex-wrap: wrap; justify-content: flex-end; gap: 8px 14px; }
+    }
+    .motion-fallback .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
+    .motion-fallback .hero-copy > *, .motion-fallback .app-card { animation: none !important; opacity: 1 !important; transform: none !important; }
   </style>
 </head>
 <body>
@@ -746,7 +794,8 @@
         <span>AIFit</span>
       </a>
       <nav class="nav-links" aria-label="页面导航">
-        <a href="#harness">Harness</a>
+        <a href="#harness">AI 内核</a>
+        <a href="cut/index.html">AIFit Cut</a>
         <a href="#start">快速开始</a>
         <a href="#features">功能</a>
         <a href="#privacy">数据与隐私</a>
@@ -768,8 +817,9 @@
           数据在你自己的 GitHub，分析用你自己配置的大模型 API，输入就是截图、语音和随手一句文字。
         </p>
         <div class="actions">
-          <a class="button primary" id="downloadAndroid" href="downloads/AIFit-1.5.6-android.apk">下载 Android APK</a>
-          <a class="button secondary" id="downloadMac" href="downloads/AIFit-1.5.6-mac-arm64.dmg">下载 macOS DMG</a>
+          <a class="button primary" id="downloadMac" href="downloads/AIFit-1.5.6-mac-arm64.dmg">下载 macOS DMG</a>
+          <a class="button secondary" id="downloadAndroid" href="downloads/AIFit-1.5.6-android.apk">下载 Android APK</a>
+          <a class="button secondary" href="cut/index.html">了解 AIFit Cut</a>
         </div>
         <div class="platforms">当前版本 <span id="downloadVersion">v1.5.6</span> · macOS（Apple Silicon）与 Android · <a href="#start">查看快速开始</a></div>
       </div>
@@ -858,6 +908,40 @@
         </div>
       </div>
       <p class="harness-foot reveal">内置 5 个只读训练工具：训练概览、搜索记录、单日详情、动作历史、体重体脂；后续还可以通过 MCP 继续扩展。</p>
+    </section>
+
+    <section id="fitcut-intro" aria-label="AIFit Cut 简介">
+      <div class="cut-intro reveal">
+        <div class="cut-intro-top">
+          <div class="cut-intro-head">
+            <img src="assets/aifitcut-icon.png" alt="AIFit Cut 图标" width="58" height="58" loading="lazy" />
+            <div>
+              <span class="cut-intro-tag">AIFit 家族的 AI 剪片搭档</span>
+              <h2>训练素材太多没时间剪？交给 AIFit Cut。</h2>
+              <p>AIFit 记录你的训练数据，AIFit Cut 负责把拍下来的训练视频剪出来。它是独立的 macOS 本地工具：AI 找动作、认重量、写标题，你只负责确认和开练。</p>
+            </div>
+          </div>
+          <a class="button cut-intro-btn" href="cut/index.html">进入 AIFit Cut 专属页 →</a>
+        </div>
+        <div class="cut-intro-grid">
+          <article class="cut-point">
+            <h3>AI 自动找有效动作</h3>
+            <p>本地运动能量检测剔除组间休息和调机位片段，自动给出保留区间建议，原片不动。</p>
+          </article>
+          <article class="cut-point">
+            <h3>看图识动作与重量</h3>
+            <p>多模态模型只看预览图，建议动作分类、重量和画面裁剪，你逐条核对后才写库。</p>
+          </article>
+          <article class="cut-point">
+            <h3>按训练日志写标题</h3>
+            <p>读取当天训练日志生成片头片尾与文件名，再本地剪成干净的记录短片，可直接导出。</p>
+          </article>
+        </div>
+        <div class="cut-intro-foot">
+          <span>macOS（Apple Silicon）版发布准备中 · 原片留本机 · Key 与 Token 只读本地文件</span>
+          <a href="cut/index.html">查看完整功能与隐私说明 →</a>
+        </div>
+      </div>
     </section>
 
     <section class="mindset" aria-label="产品理念">
@@ -1180,12 +1264,23 @@
   <footer>
     <div class="container footer-row">
       <span>AIFit · 伪装成健身记录工具的轻量 AI Harness</span>
-      <span>macOS · Android · Web</span>
+      <span><a href="cut/index.html" style="font-weight:650">AIFit Cut 专属页</a> · macOS · Android · Web</span>
     </div>
   </footer>
   <script>
     (function () {
       var EN = {
+        'AI 内核': 'AI core', '了解 AIFit Cut': 'Explore AIFit Cut',
+        '进入 AIFit Cut 专属页 →': 'Open AIFit Cut page →', 'AIFit Cut 专属页': 'AIFit Cut page',
+        'AIFit Cut 简介': 'About AIFit Cut', 'AIFit 家族的 AI 剪片搭档': 'AIFit family · AI video editing companion',
+        '训练素材太多没时间剪？交给 AIFit Cut。': 'Too much workout footage to edit? Hand it to AIFit Cut.',
+        'AIFit 记录你的训练数据，AIFit Cut 负责把拍下来的训练视频剪出来。它是独立的 macOS 本地工具：AI 找动作、认重量、写标题，你只负责确认和开练。': 'AIFit tracks your training data, and AIFit Cut turns your workout footage into clean videos. It is a separate local macOS tool: AI finds active sets, recognizes weight and writes titles — you review and train.',
+        'AI 自动找有效动作': 'AI finds active sets', '本地运动能量检测剔除组间休息和调机位片段，自动给出保留区间建议，原片不动。': 'Local motion energy detection removes rest breaks and camera adjustments and suggests keep ranges without touching originals.',
+        '看图识动作与重量': 'Recognize exercise & weight from frames', '多模态模型只看预览图，建议动作分类、重量和画面裁剪，你逐条核对后才写库。': 'A multimodal model sees preview frames only and suggests exercise, weight and framing; nothing is written until you review it.',
+        '按训练日志写标题': 'Titles grounded in workout logs', '读取当天训练日志生成片头片尾与文件名，再本地剪成干净的记录短片，可直接导出。': 'Reads that day\'s training log to write intro/outro text and filenames, then renders clean recap videos locally.',
+        'macOS（Apple Silicon）版发布准备中 · 原片留本机 · Key 与 Token 只读本地文件': 'macOS (Apple Silicon) release in preparation · originals stay local · keys and tokens read only from local files',
+        '查看完整功能与隐私说明 →': 'Full features & privacy notes →',
+        'AIFit Cut 图标': 'AIFit Cut icon',
         '个人主页': 'About', '快速开始': 'Quick start', '功能': 'Features', '数据与隐私': 'Data & privacy', '升级日志': 'Changelog', '联系': 'Contact',
         'AIFit 把力量、跑步、骑行和体重记成结构化数据，再交给一个能调用训练工具的轻量 Agent。': 'AIFit turns strength, running, cycling and body weight into structured data, then hands it to a lightweight Agent that can call training tools.',
         '数据在你自己的 GitHub，分析用你自己配置的大模型 API，输入就是截图、语音和随手一句文字。': 'Data lives in your own GitHub, analysis uses your own LLM API, and input is screenshots, voice or a quick note.',
@@ -1411,6 +1506,62 @@
       var updateHeader = function () { header.classList.toggle('is-scrolled', window.scrollY > 8); };
       updateHeader();
       window.addEventListener('scroll', updateHeader, { passive: true });
+    })();
+  </script>
+  <script>
+    (function () {
+      var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      function jumpToHash(id, updateUrl) {
+        var target = null;
+        try { target = document.getElementById(decodeURIComponent(id)); } catch (e) { target = null; }
+        if (!target) return false;
+        target.querySelectorAll('.reveal').forEach(function (n) {
+          n.classList.add('is-visible');
+          n.style.transition = 'none';
+        });
+        setTimeout(function () {
+          target.querySelectorAll('.reveal').forEach(function (n) { n.style.transition = ''; });
+        }, 900);
+        var header = document.querySelector('header');
+        var offset = target.id === 'top' ? 0 : (header ? Math.ceil(header.getBoundingClientRect().height) + 14 : 80);
+        var endY = target.id === 'top' ? 0 : Math.max(0, window.scrollY + target.getBoundingClientRect().top - offset);
+        var startY = window.scrollY;
+        if (updateUrl && history && history.pushState) {
+          try { history.pushState(null, '', '#' + encodeURIComponent(target.id)); } catch (e) {}
+        }
+        function stepTo(y) { window.scrollTo({ top: y, left: 0, behavior: 'instant' }); }
+        if (reduceMotion || Math.abs(endY - startY) < 4) { stepTo(endY); return true; }
+        var cancelled = false;
+        var cancel = function () { cancelled = true; };
+        window.addEventListener('wheel', cancel, { once: true, passive: true });
+        window.addEventListener('touchstart', cancel, { once: true, passive: true });
+        var steps = 12, i = 0;
+        var timer = setInterval(function () {
+          i += 1;
+          if (cancelled || i >= steps) {
+            clearInterval(timer);
+            window.removeEventListener('wheel', cancel);
+            window.removeEventListener('touchstart', cancel);
+            if (!cancelled) stepTo(endY);
+            return;
+          }
+          var t = i / steps;
+          var ease = 1 - Math.pow(1 - t, 3);
+          stepTo(Math.round(startY + (endY - startY) * ease));
+        }, 22);
+        return true;
+      }
+      document.addEventListener('click', function (e) {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        var a = e.target && e.target.closest ? e.target.closest('a[href^="#"]') : null;
+        if (!a) return;
+        var href = a.getAttribute('href') || '';
+        if (href.length < 2) return;
+        if (jumpToHash(href.slice(1), true)) e.preventDefault();
+      });
+      setTimeout(function () {
+        if (location.hash && location.hash.length > 1) jumpToHash(location.hash.slice(1), false);
+      }, 320);
     })();
   </script>
 </body>
