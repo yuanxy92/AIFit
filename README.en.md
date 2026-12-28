@@ -127,7 +127,10 @@ npm test
 
 ## Development and reuse
 
-The development process and engineering lessons are captured as a reusable Skill: [`skills/local-first-ai-app/SKILL.md`](skills/local-first-ai-app/SKILL.md). It covers the local-first architecture, AI and sync boundaries, phase gates, release workflow, and open-source distribution checklist, and can serve as a starting point for other local-data apps with bring-your-own LLM APIs and GitHub sync.
+The development process and engineering lessons are captured as reusable Skills:
+
+- [`skills/local-first-ai-app/SKILL.md`](skills/local-first-ai-app/SKILL.md): covers the local-first architecture, AI and sync boundaries, phase gates, release workflow, and open-source distribution checklist, and can serve as a starting point for other local-data apps with bring-your-own LLM APIs and GitHub sync.
+- [`skills/bilibili-draft-box/SKILL.md`](skills/bilibili-draft-box/SKILL.md): Bilibili Creator Center draft-box upload tooling for chunked video upload, 16:9 / 4:3 covers, title, description, tags, category and creation statement, plus API notes for article drafts; creates drafts only and never publishes automatically.
 
 ## Contributing and feedback
 

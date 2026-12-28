@@ -127,7 +127,10 @@ npm test
 
 ## 开发与复用
 
-开发过程与工程经验整理成了可复用的 Skill：[`skills/local-first-ai-app/SKILL.md`](skills/local-first-ai-app/SKILL.md)。它包含 local-first 架构、AI 与同步边界、阶段门、发布与开源分发清单，可作为其他「本地数据 + 自带 LLM API + GitHub 同步」应用的开发起点。
+开发过程与工程经验整理成了可复用的 Skill：
+
+- [`skills/local-first-ai-app/SKILL.md`](skills/local-first-ai-app/SKILL.md)：包含 local-first 架构、AI 与同步边界、阶段门、发布与开源分发清单，可作为其他「本地数据 + 自带 LLM API + GitHub 同步」应用的开发起点。
+- [`skills/bilibili-draft-box/SKILL.md`](skills/bilibili-draft-box/SKILL.md)：B 站创作中心草稿箱自动上传工具，支持视频分片上传、16:9 / 4:3 封面、标题、简介、标签、分区与创作声明，并附图文专栏草稿接口笔记；只建草稿，不自动发布。
 
 ## 参与和反馈
 
