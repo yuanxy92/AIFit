@@ -765,6 +765,7 @@
     .cut-intro-tag { display: inline-block; margin-bottom: 6px; padding: 3px 10px; border-radius: 99px; background: rgba(61, 220, 151, .14); color: #2aa874; font-size: 11.5px; font-weight: 750; }
     .cut-intro-head h2 { margin: 0 0 8px; font-size: clamp(23px, 3vw, 31px); letter-spacing: -0.035em; line-height: 1.25; }
     .cut-intro-head p { margin: 0; color: var(--muted); font-size: 14.5px; max-width: 640px; line-height: 1.7; }
+    .cut-intro-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .cut-intro-btn { color: #072117 !important; background: linear-gradient(135deg, #62e6aa, #35cf8b); border-color: transparent !important; white-space: nowrap; }
     .cut-intro-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 24px; }
     .cut-point { padding: 16px 18px; border-radius: 18px; background: var(--surface-solid); border: 1px solid rgba(61, 220, 151, .16); }
@@ -916,12 +917,15 @@
           <div class="cut-intro-head">
             <img src="assets/aifitcut-icon.png" alt="AIFit Cut 图标" width="58" height="58" loading="lazy" />
             <div>
-              <span class="cut-intro-tag">AIFit 家族的 AI 剪片搭档</span>
+              <span class="cut-intro-tag">AIFit 家族的 AI 剪片搭档 · macOS 0.1.0 已发布</span>
               <h2>训练素材太多没时间剪？交给 AIFit Cut。</h2>
               <p>AIFit 记录你的训练数据，AIFit Cut 负责把拍下来的训练视频剪出来。它是独立的 macOS 本地工具：AI 找动作、认重量、写标题，你只负责确认和开练。</p>
             </div>
           </div>
-          <a class="button cut-intro-btn" href="cut/index.html">进入 AIFit Cut 专属页 →</a>
+          <div class="cut-intro-actions">
+            <a class="button cut-intro-btn" href="downloads/AIFitCut-0.1.0-mac-arm64.dmg">下载 AIFit Cut DMG</a>
+            <a class="button" href="cut/index.html">进入 AIFit Cut 专属页 →</a>
+          </div>
         </div>
         <div class="cut-intro-grid">
           <article class="cut-point">
@@ -938,7 +942,7 @@
           </article>
         </div>
         <div class="cut-intro-foot">
-          <span>macOS（Apple Silicon）版发布准备中 · 原片留本机 · Key 与 Token 只读本地文件</span>
+          <span>macOS（Apple Silicon）0.1.0 已发布 · 原片留本机 · Key 与 Token 只读本地文件</span>
           <a href="cut/index.html">查看完整功能与隐私说明 →</a>
         </div>
       </div>
@@ -1273,12 +1277,14 @@
         'AI 内核': 'AI core', '了解 AIFit Cut': 'Explore AIFit Cut',
         '进入 AIFit Cut 专属页 →': 'Open AIFit Cut page →', 'AIFit Cut 专属页': 'AIFit Cut page',
         'AIFit Cut 简介': 'About AIFit Cut', 'AIFit 家族的 AI 剪片搭档': 'AIFit family · AI video editing companion',
+        'AIFit 家族的 AI 剪片搭档 · macOS 0.1.0 已发布': 'AIFit family · AI video editing companion · macOS 0.1.0 out now',
+        '下载 AIFit Cut DMG': 'Download AIFit Cut DMG',
+        'macOS（Apple Silicon）0.1.0 已发布 · 原片留本机 · Key 与 Token 只读本地文件': 'macOS (Apple Silicon) 0.1.0 released · originals stay local · keys and tokens read only from local files',
         '训练素材太多没时间剪？交给 AIFit Cut。': 'Too much workout footage to edit? Hand it to AIFit Cut.',
         'AIFit 记录你的训练数据，AIFit Cut 负责把拍下来的训练视频剪出来。它是独立的 macOS 本地工具：AI 找动作、认重量、写标题，你只负责确认和开练。': 'AIFit tracks your training data, and AIFit Cut turns your workout footage into clean videos. It is a separate local macOS tool: AI finds active sets, recognizes weight and writes titles — you review and train.',
         'AI 自动找有效动作': 'AI finds active sets', '本地运动能量检测剔除组间休息和调机位片段，自动给出保留区间建议，原片不动。': 'Local motion energy detection removes rest breaks and camera adjustments and suggests keep ranges without touching originals.',
         '看图识动作与重量': 'Recognize exercise & weight from frames', '多模态模型只看预览图，建议动作分类、重量和画面裁剪，你逐条核对后才写库。': 'A multimodal model sees preview frames only and suggests exercise, weight and framing; nothing is written until you review it.',
         '按训练日志写标题': 'Titles grounded in workout logs', '读取当天训练日志生成片头片尾与文件名，再本地剪成干净的记录短片，可直接导出。': 'Reads that day\'s training log to write intro/outro text and filenames, then renders clean recap videos locally.',
-        'macOS（Apple Silicon）版发布准备中 · 原片留本机 · Key 与 Token 只读本地文件': 'macOS (Apple Silicon) release in preparation · originals stay local · keys and tokens read only from local files',
         '查看完整功能与隐私说明 →': 'Full features & privacy notes →',
         'AIFit Cut 图标': 'AIFit Cut icon',
         '个人主页': 'About', '快速开始': 'Quick start', '功能': 'Features', '数据与隐私': 'Data & privacy', '升级日志': 'Changelog', '联系': 'Contact',

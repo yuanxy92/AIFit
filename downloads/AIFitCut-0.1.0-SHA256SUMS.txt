@@ -1,0 +1,1 @@
+a93b7bdc7fb8fddb8c9efd54e709baa7a33fff8f24bda7ff591c7dcfb9362cf7  AIFitCut-0.1.0-mac-arm64.dmg
