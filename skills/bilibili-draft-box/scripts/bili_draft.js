@@ -31,7 +31,7 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULT_TID = 164; // 运动 → 健身
-const REPO_ROOT = process.env.AIFIT_REPO_ROOT || process.cwd();
+const REPO_ROOT = (typeof process !== 'undefined' && process.env && process.env.AIFIT_REPO_ROOT) || (typeof process !== 'undefined' && process.cwd ? process.cwd() : '.');
 
 async function _eval(tab, src) {
   return await tab.evaluate(src);
